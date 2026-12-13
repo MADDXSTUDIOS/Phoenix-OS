@@ -1,5 +1,5 @@
 -- Ember Store: browse, install, update and remove apps for Phoenix OS.
--- The list of apps comes from the Phoenix-OS repo (store/apps.cfg); installs go
+-- The list of apps comes from the EmberStorePhoenixOS repo (apps.cfg); installs go
 -- in /opt like anything from Add Program, so they show up under Programs.
 local ui = require("ui")
 local installer = require("installer")

@@ -733,8 +733,9 @@ def main():
 
     # ---- Ember Store: browse, install, update, remove (downloads served from a folder)
     web = os.path.join(tmp, "web")
-    os.makedirs(os.path.join(web, "MADDXSTUDIOS", "Phoenix-OS", "main", "store"))
-    shutil.copy(os.path.join(REPO, "store", "apps.cfg"), os.path.join(web, "MADDXSTUDIOS", "Phoenix-OS", "main", "store"))
+    store_repo = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(REPO), "emberstorephoenixos"))
+    os.makedirs(os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main"))
+    shutil.copy(os.path.join(store_repo, "apps.cfg"), os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main"))
     music = os.path.join(web, "MADDXSTUDIOS", "phoenix-music", "main")
     os.makedirs(music)
     with open(os.path.join(music, "phoenixmusic.lua"), "w") as f:

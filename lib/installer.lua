@@ -100,9 +100,8 @@ function I.list()
 end
 
 ------------------------------------------------------------------ Ember Store
--- The store's app list lives in the Phoenix-OS repo (store/apps.cfg), read from
--- the branch this computer updates from.
-local REPO = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/"
+-- The store's app list lives in its own repo, MADDXSTUDIOS/EmberStorePhoenixOS.
+local CATALOGUE = "https://raw.githubusercontent.com/MADDXSTUDIOS/EmberStorePhoenixOS/main/apps.cfg"
 
 local function get(url, binary)
     if not http then return nil, "The internet (http) is turned off on this server" end
@@ -116,10 +115,7 @@ end
 
 -- The list of apps in the store, or nil and why not.
 function I.catalogue()
-    local branch = "main"
-    local ok, update = pcall(require, "update")
-    if ok and update.getBranch then branch = update.getBranch() or "main" end
-    local body, err = get(REPO .. branch .. "/store/apps.cfg")
+    local body, err = get(CATALOGUE)
     if not body then return nil, err end
     local list = textutils.unserialize(body:gsub("^%-%-[^\n]*", ""):gsub("\n%-%-[^\n]*", "\n"))
     if type(list) ~= "table" then return nil, "The store's app list is broken" end

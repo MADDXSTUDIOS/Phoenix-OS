@@ -378,7 +378,12 @@ function D.taskbar(rowsN)
             local win = wins[i]
             local active = win == WM.active and win.state ~= "min"
             local label = " " .. win.title
-            if #label > bw - 1 then label = label:sub(1, bw - 1) end
+            if #label > bw - 1 then
+                -- squashed: an app with a short name uses that rather than being chopped ("Store")
+                local app = win.proc and K.apps[win.proc.app or ""]
+                if app and type(app.short) == "string" and win.title == app.name then label = " " .. app.short end
+                label = label:sub(1, bw - 1)
+            end
             label = label .. (" "):rep(bw - 1 - #label)
             barMap[#barMap + 1] = { x1 = width + 1, x2 = width + bw, win = win }
             if active then
