@@ -103,7 +103,7 @@ local function build()
     -- A wallpaper picture, or the plain colour. cellBg gives the colour behind any
     -- character, so icons and labels can blend into the picture.
     local wpRows, wpBase
-    local wp = sys.kernel.getSetting("desktop.wallpaper", "solid")
+    local wp = sys.kernel.getSetting("desktop.wallpaper", "logo")
     if wp ~= "solid" then wpRows, wpBase = sys.wallpaper.render(wp, W, H) end
     for y = 1, H do
         local r = wpRows and wpRows[y]

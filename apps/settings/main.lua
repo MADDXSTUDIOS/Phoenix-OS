@@ -61,6 +61,7 @@ local light = { [colors.white] = true, [colors.yellow] = true, [colors.lightGray
 
 build[2] = function(x)
     heading(x, "Personalise")
+    local wallName -- the wallpaper picker's label, set further down
     form:add(ui.label({ x = x, y = 4, text = "Desktop colour" }))
     -- A two-row block of the sixteen colours; click one to use it.
     form:add({
@@ -78,18 +79,24 @@ build[2] = function(x)
         end,
         click = function(self, _, px, py)
             phoenix.settings.set("desktop.colour", 2 ^ (math.floor((px - self.x) / 3) + (py - self.y) * 8))
+            -- picking a colour means a plain colour desktop
+            phoenix.settings.set("desktop.wallpaper", "solid")
+            if wallName then wallName.text = "Solid colour" end
         end,
     })
     -- Wallpaper: step through the built-in pictures with the arrows.
     local walls = phoenix.wallpapers()
-    local current = phoenix.settings.get("desktop.wallpaper", "solid")
+    local current = phoenix.settings.get("desktop.wallpaper", "logo")
     local idx = 1
     for i, wp in ipairs(walls) do if wp.id == current then idx = i end end
     form:add(ui.label({ x = x, y = 8, text = "Wallpaper" }))
-    local name = form:add(ui.label({ x = x + 4, y = 9, w = 16, text = walls[idx].name, align = "centre" }))
+    wallName = form:add(ui.label({ x = x + 4, y = 9, w = 16, text = walls[idx].name, align = "centre" }))
     local function step(d)
+        for i, wp in ipairs(walls) do -- the colour grid may have changed it to solid
+            if wp.id == phoenix.settings.get("desktop.wallpaper", "logo") then idx = i end
+        end
         idx = (idx - 1 + d) % #walls + 1
-        name.text = walls[idx].name
+        wallName.text = walls[idx].name
         phoenix.settings.set("desktop.wallpaper", walls[idx].id)
     end
     form:add(ui.button({ x = x, y = 9, text = "<", onClick = function() step(-1) end }))

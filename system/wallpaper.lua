@@ -247,13 +247,13 @@ end
 
 WP.list = {
     { id = "solid", name = "Solid colour" },
+    { id = "logo", name = "Phoenix OS" },
     { id = "sunset", name = "Sunset" },
     { id = "night", name = "Night City" },
     { id = "hills", name = "Hills" },
     { id = "aurora", name = "Aurora" },
     { id = "retro", name = "Retro" },
     { id = "waves", name = "Waves" },
-    { id = "logo", name = "Phoenix OS" },
     { id = "flame", name = "Flames" },
 }
 
