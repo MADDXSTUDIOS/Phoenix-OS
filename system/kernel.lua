@@ -323,6 +323,15 @@ function K.makeEnv(p, dir)
         end
     end
 
+    -- CraftOS's settings file is per user under Phoenix: settings.save() and
+    -- settings.load() with no path use /usr/<name>/.config/settings, which the user
+    -- can write (most users can't write the root of the disk).
+    if env.settings and realG.settings then
+        local userSettings = "/usr/" .. tostring(p.user) .. "/.config/settings"
+        env.settings.save = function(path) return realG.settings.save(path or userSettings) end
+        env.settings.load = function(path) return realG.settings.load(path or userSettings) end
+    end
+
     -- os.run and os.loadAPI normally reach for the shared globals; these stay inside the sandbox.
     env.os.run = function(tEnv, path, ...)
         if type(tEnv) ~= "table" or type(path) ~= "string" then error("bad argument to os.run", 2) end
@@ -784,6 +793,15 @@ function K.power(action) K.pending = action end
 
 function K.startSession(user)
     K.session = { name = user.name, admin = user.admin, started = epoch("utc"), settings = K.loadSettings(user.name) }
+    -- CraftOS settings: the computer's own, then this user's on top
+    if realG.settings then
+        privileged(function()
+            realG.settings.clear()
+            if orig.fs.exists("/.settings") then realG.settings.load("/.settings") end
+            local mine = "/usr/" .. user.name .. "/.config/settings"
+            if orig.fs.exists(mine) then realG.settings.load(mine) end
+        end)
+    end
     K.log("INFO", user.name .. " signed in")
     sys.wm.overlay = nil
     sys.desktop.start()

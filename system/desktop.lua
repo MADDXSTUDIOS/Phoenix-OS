@@ -190,7 +190,9 @@ local function build()
     local K = sys.kernel
     for _, app in ipairs(K.appOrder) do
         if app.icon and app.desktop ~= false then
-            place({ key = "app:" .. app.id, name = app.name, icon = appIcon(app, isBig), app = app.id })
+            -- a long name can give a shorter one for its desktop label (short = "Store")
+            local label = (#app.name > lw and type(app.short) == "string") and app.short or app.name
+            place({ key = "app:" .. app.id, name = label, icon = appIcon(app, isBig), app = app.id })
         end
     end
     -- shortcuts the user has put on their desktop (/usr/<name>/desktop/*.lnk)

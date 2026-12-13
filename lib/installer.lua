@@ -99,4 +99,120 @@ function I.list()
     return out
 end
 
+------------------------------------------------------------------ Ember Store
+-- The store's app list lives in the Phoenix-OS repo (store/apps.cfg), read from
+-- the branch this computer updates from.
+local REPO = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/"
+
+local function get(url, binary)
+    if not http then return nil, "The internet (http) is turned off on this server" end
+    url = url .. (url:find("?", 1, true) and "&" or "?") .. "cb=" .. os.epoch("utc")
+    local ok, res = pcall(http.get, { url = url, binary = binary })
+    if not ok or not res then return nil, "Couldn't download " .. url:gsub("%?.*", "") end
+    local body = res.readAll() or ""
+    res.close()
+    return body
+end
+
+-- The list of apps in the store, or nil and why not.
+function I.catalogue()
+    local branch = "main"
+    local ok, update = pcall(require, "update")
+    if ok and update.getBranch then branch = update.getBranch() or "main" end
+    local body, err = get(REPO .. branch .. "/store/apps.cfg")
+    if not body then return nil, err end
+    local list = textutils.unserialize(body:gsub("^%-%-[^\n]*", ""):gsub("\n%-%-[^\n]*", "\n"))
+    if type(list) ~= "table" then return nil, "The store's app list is broken" end
+    local out = {}
+    for _, app in ipairs(list) do
+        if type(app) == "table" and type(app.id) == "string" and app.id:match("^[%w%-]+$") and type(app.files) == "table" then
+            out[#out + 1] = app
+        end
+    end
+    return out
+end
+
+-- The newest version of a store app: from its versionUrl if it has one.
+function I.latest(app)
+    if app.versionUrl then
+        local body = get(app.versionUrl)
+        local v = body and body:match("^%s*v?([%w%.%-]+)")
+        if v then return v end
+    end
+    return app.version
+end
+
+-- What's installed from the store: { [id] = { version =, name = } }
+function I.installedFromStore()
+    local out = {}
+    for _, app in ipairs(I.list()) do
+        local f = fs.open("/opt/" .. app.id .. "/app.cfg", "r")
+        local cfg = f and textutils.unserialize(f.readAll() or "") or {}
+        if f then f.close() end
+        if cfg.store then out[cfg.store] = { version = cfg.version, name = cfg.name, id = app.id } end
+    end
+    return out
+end
+
+-- "3.10.0" is newer than "3.9.2"
+function I.newer(a, b)
+    local pa, pb = {}, {}
+    for n in tostring(a):gmatch("%d+") do pa[#pa + 1] = tonumber(n) end
+    for n in tostring(b):gmatch("%d+") do pb[#pb + 1] = tonumber(n) end
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x > y end
+    end
+    return false
+end
+
+-- Install (or update) a store app. Everything is downloaded and checked before
+-- anything is written, so a failed download leaves the old version working.
+-- progress(done, total, file) is called as files arrive.
+function I.installApp(app, progress)
+    local _, admin = phoenix.user()
+    if not admin then return nil, "Only administrators can install apps" end
+    local names = {}
+    for name in pairs(app.files) do
+        if type(name) ~= "string" or name:find("%.%.") or name:sub(1, 1) == "/" then return nil, "Bad file name in the store listing" end
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    if not app.files["main.lua"] then return nil, "The store listing has no main.lua" end
+    local got = {}
+    for i, name in ipairs(names) do
+        if progress then progress(i - 1, #names, name) end
+        local body, err = get(app.files[name], true)
+        if not body or body == "" then return nil, err or ("Couldn't download " .. name) end
+        got[name] = body
+    end
+    if not load(got["main.lua"], "=" .. app.name, "t", {}) then return nil, "The download isn't a working Lua program" end
+    local version = I.latest(app) or "?"
+    local dir = "/opt/" .. app.id
+    -- keep the user's own files in the app's folder (anything the store didn't put there)
+    if fs.exists(dir) then
+        for _, name in ipairs(names) do
+            if fs.exists(dir .. "/" .. name) then fs.delete(dir .. "/" .. name) end
+        end
+    else
+        fs.makeDir(dir)
+    end
+    for _, name in ipairs(names) do
+        local f = fs.open(dir .. "/" .. name, "wb")
+        f.write(got[name])
+        f.close()
+    end
+    local cfg = {
+        name = app.name, store = app.id, version = version, author = app.author,
+        icon = app.icon, iconBig = app.iconBig, w = app.w or 46, h = app.h or 15,
+        maximised = app.maximised, minW = app.minW, minH = app.minH,
+    }
+    local f = fs.open(dir .. "/app.cfg", "w")
+    f.write(textutils.serialize(cfg))
+    f.close()
+    if progress then progress(#names, #names) end
+    phoenix.rescanApps()
+    return app.id, version
+end
+
 return I
