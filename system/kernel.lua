@@ -692,6 +692,12 @@ function K.makeApi(p)
     end
     -- Ask the desktop to redraw (after adding or removing a shortcut on it).
     function A.refreshDesktop() sys.desktop.refresh() end
+    -- The built-in wallpapers: { { id, name }, ... }
+    function A.wallpapers()
+        local out = {}
+        for _, wp in ipairs(sys.wallpaper.list) do out[#out + 1] = { id = wp.id, name = wp.name } end
+        return out
+    end
     -- Look for added or removed programs in /apps and /opt again.
     function A.rescanApps()
         K.scanApps()

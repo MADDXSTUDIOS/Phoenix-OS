@@ -81,6 +81,7 @@ end
 
 local ok, err = xpcall(function()
     sys.theme = module("/system/theme.lua")
+    sys.wallpaper = module("/system/wallpaper.lua")
     sys.sha256 = module("/lib/sha256.lua")
     sys.ui = module("/lib/ui.lua")
     sys.users = module("/system/users.lua")

@@ -80,28 +80,39 @@ build[2] = function(x)
             phoenix.settings.set("desktop.colour", 2 ^ (math.floor((px - self.x) / 3) + (py - self.y) * 8))
         end,
     })
-    form:add(ui.label({ x = x, y = 8, text = "Clock" }))
+    -- Wallpaper: step through the built-in pictures with the arrows.
+    local walls = phoenix.wallpapers()
+    local current = phoenix.settings.get("desktop.wallpaper", "solid")
+    local idx = 1
+    for i, wp in ipairs(walls) do if wp.id == current then idx = i end end
+    form:add(ui.label({ x = x, y = 8, text = "Wallpaper" }))
+    local name = form:add(ui.label({ x = x + 4, y = 9, w = 16, text = walls[idx].name, align = "centre" }))
+    local function step(d)
+        idx = (idx - 1 + d) % #walls + 1
+        name.text = walls[idx].name
+        phoenix.settings.set("desktop.wallpaper", walls[idx].id)
+    end
+    form:add(ui.button({ x = x, y = 9, text = "<", onClick = function() step(-1) end }))
+    form:add(ui.button({ x = x + 21, y = 9, text = ">", onClick = function() step(1) end }))
     form:add(ui.checkbox({
-        x = x, y = 9, text = "Show real-world time",
+        x = x, y = 11, text = "Real-world clock",
         value = phoenix.settings.get("clock.mode", "game") == "real",
         onChange = function(_, v) phoenix.settings.set("clock.mode", v and "real" or "game") end,
     }))
-    form:add(ui.label({ x = x, y = 10, text = "(otherwise Minecraft time)", fg = colors.gray }))
     -- Big screen layout: taller taskbar and bigger icons. Auto turns it on for
     -- screens bigger than a standard advanced computer.
     local modes = { auto = "Auto", on = "On", off = "Off" }
     local order = { auto = "on", on = "off", off = "auto" }
-    form:add(ui.label({ x = x, y = 12, text = "Big screen layout" }))
+    form:add(ui.label({ x = x, y = 13, text = "Big screen" }))
     local btn
     btn = form:add(ui.button({
-        x = x, y = 13, text = " " .. modes[phoenix.settings.get("display.big", "auto")] .. " ",
+        x = x + 11, y = 13, text = " " .. modes[phoenix.settings.get("display.big", "auto")] .. " ",
         onClick = function()
             local next = order[phoenix.settings.get("display.big", "auto")] or "auto"
             phoenix.settings.set("display.big", next)
             btn.text = " " .. modes[next] .. " "
         end,
     }))
-    form:add(ui.label({ x = x + 8, y = 13, text = "bigger taskbar and icons", fg = colors.gray }))
 end
 
 build[3] = function(x, w, h)

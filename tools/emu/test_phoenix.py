@@ -718,6 +718,18 @@ def main():
     e.key("enter", settle=0.8)
     check(os.path.isfile(os.path.join(big, "opt", "windowed", "main.lua")) and "Installed." in text(e), "Add Program installs from the window")
     shot(e, "26_add_program")
+    # wallpaper picker
+    menu(e, "Settings")
+    p = e.find("Personalise")
+    e.click(p[0] + 1, p[1], settle=0.3)
+    check("Wallpaper" in text(e) and "Solid colour" in text(e), "Personalise has the wallpaper picker")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if "Solid colour" in r)
+    x = rows[y].find(">", rows[y].find("Solid colour"))
+    e.click(x + 1, y + 1, settle=0.5)
+    check('"sunset"' in open(os.path.join(big, "usr", "aaron", ".config", "phoenix.cfg")).read(), "the arrow picks the next wallpaper")
+    check("Sunset" in text(e), "and shows its name")
+    shot(e, "27_wallpaper")
 
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")

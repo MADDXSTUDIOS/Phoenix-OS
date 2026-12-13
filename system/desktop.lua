@@ -100,12 +100,59 @@ local function build()
     local bg = hexOf(colour)
     local label = hexOf(lightColours[colour] and colors.black or colors.white)
     rows = {}
-    for y = 1, H do rows[y] = { (" "):rep(W), label:rep(W), bg:rep(W) } end
+    -- A wallpaper picture, or the plain colour. cellBg gives the colour behind any
+    -- character, so icons and labels can blend into the picture.
+    local wpRows, wpBase
+    local wp = sys.kernel.getSetting("desktop.wallpaper", "solid")
+    if wp ~= "solid" then wpRows, wpBase = sys.wallpaper.render(wp, W, H) end
+    for y = 1, H do
+        local r = wpRows and wpRows[y]
+        rows[y] = r and { r[1], r[2], r[3] } or { (" "):rep(W), label:rep(W), bg:rep(W) }
+    end
+    local function cellBg(x, y)
+        local b = wpBase and wpBase[y] and wpBase[y][x]
+        return b or bg
+    end
+    -- Text on the wallpaper: a strip of the picture's own colour behind it, in black or white.
+    local function putText(y, x, text)
+        if not wpBase then
+            put(y, x, text, label:rep(#text), bg:rep(#text))
+            return
+        end
+        local strip = cellBg(x + math.floor(#text / 2), y)
+        local ink = lightColours[2 ^ tonumber(strip, 16)] and "f" or "0"
+        put(y, x, text, ink:rep(#text), strip:rep(#text))
+    end
+    -- An icon row, with its see-through parts showing the colour behind each character.
+    local function putIcon(y, x, part)
+        local f, b = {}, {}
+        for i = 1, #part[1] do
+            -- on a picture the icon keeps its own colours (a white page stays white on a white cloud)
+            local under = cellBg(x + i - 1, y)
+            local fc, bc = part[2]:sub(i, i), part[3]:sub(i, i)
+            if wpBase then
+                -- dark parts that match a dark picture still swap, so a black Shell icon shows on a night sky
+                local function pick(c)
+                    if c == "_" then return under end
+                    if c == under and (c == "f" or c == "7") then return c == "f" and "7" or "f" end
+                    return c
+                end
+                f[i], b[i] = pick(fc), pick(bc)
+            else
+                f[i], b[i] = iconColours(fc, under), iconColours(bc, under)
+            end
+        end
+        put(y, x, part[1], table.concat(f), table.concat(b))
+    end
 
     local D_ = select(1, sys.wm.desk())
     local mark = "Phoenix OS " .. sys.edition
-    local markFg = colour == theme.desktop and hexOf(theme.desktopText) or label
-    put(D_ - 1, W - #mark, mark, markFg:rep(#mark), bg:rep(#mark))
+    if wpBase then
+        putText(D_ - 1, W - #mark, mark)
+    else
+        local markFg = colour == theme.desktop and hexOf(theme.desktopText) or label
+        put(D_ - 1, W - #mark, mark, markFg:rep(#mark), bg:rep(#mark))
+    end
 
     D.icons = {}
     local isBig = big()
@@ -121,15 +168,21 @@ local function build()
         local ix = x + math.floor((lw - #(icon[1][1])) / 2)
         for i = 1, #icon do
             local part = icon[i]
-            if type(part) == "table" then
-                put(y + i - 1, ix, part[1], iconColours(part[2], bg), iconColours(part[3], bg))
-            end
+            if type(part) == "table" then putIcon(y + i - 1, ix, part) end
         end
         local name = entry.name:sub(1, lw)
         local pad = math.floor((lw - #name) / 2)
         local text = (" "):rep(pad) .. name .. (" "):rep(lw - #name - pad)
         local selected = D.selected == entry.key
-        put(y + ih, x, text, (selected and "0" or label):rep(lw), (selected and hexOf(theme.select) or bg):rep(lw))
+        if selected then
+            put(y + ih, x, text, ("0"):rep(lw), hexOf(theme.select):rep(lw))
+        elseif wpBase then
+            -- on a picture, only the name itself gets a strip behind it
+            local trimmed = " " .. name .. " "
+            putText(y + ih, x + pad - 1 + (pad == 0 and 1 or 0), pad == 0 and name or trimmed)
+        else
+            put(y + ih, x, text, label:rep(lw), bg:rep(lw))
+        end
         entry.x, entry.y, entry.w, entry.h = x, y, lw, ih + 1
         D.icons[#D.icons + 1] = entry
         line = line + 1
@@ -191,6 +244,10 @@ local function scanTray()
         { id = "net", char = "\29", on = #modems > 0, modems = modems },
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
+    -- On CraftOS-PC for phones and tablets: a button to bring up the on-screen keyboard.
+    if mobile and mobile.openKeyboard then
+        table.insert(D.tray, 1, { id = "keyboard", char = "\127", on = true })
+    end
 end
 
 function D.refreshTray()
@@ -199,6 +256,16 @@ function D.refreshTray()
 end
 
 local function trayDetails(item)
+    if item.id == "keyboard" then
+        local open = sys.wm.keyboardOpen
+        if mobile.isKeyboardOpen then
+            local ok, isOpen = pcall(mobile.isKeyboardOpen)
+            if ok then open = isOpen end
+        end
+        sys.wm.keyboardOpen = not open
+        pcall(mobile.openKeyboard, not open)
+        return
+    end
     local lines = {}
     if item.id == "net" then
         if #item.modems == 0 then

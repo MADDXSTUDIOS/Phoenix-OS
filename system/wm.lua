@@ -259,6 +259,17 @@ function WM.flush()
         buf = WM.active.buf
         ox, oy, cw, ch = content(WM.active)
     end
+    -- On CraftOS-PC for phones and tablets, open the on-screen keyboard while a
+    -- text box has the cursor, and put it away again afterwards.
+    if mobile and mobile.openKeyboard then
+        -- only when that changes, so the taskbar's keyboard button can still open it by hand
+        local typing = buf ~= nil and buf.getCursorBlink() == true
+        if typing ~= WM.wasTyping then
+            WM.wasTyping = typing
+            WM.keyboardOpen = typing
+            pcall(mobile.openKeyboard, typing)
+        end
+    end
     if buf and buf.getCursorBlink() then
         local cx, cy = buf.getCursorPos()
         local sx, sy = ox + cx - 1, oy + cy - 1
