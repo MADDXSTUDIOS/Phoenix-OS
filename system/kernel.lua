@@ -626,7 +626,7 @@ function K.setSetting(key, value)
         local f = orig.fs.open(settingsPath(s.name), "w")
         if f then f.write(textutils.serialize(s.settings)) f.close() end
     end)
-    sys.desktop.refresh()
+    if key == "display.big" then sys.wm.resize() else sys.desktop.refresh() end
 end
 
 ------------------------------------------------------------------ the API programs see as `phoenix`
@@ -692,6 +692,11 @@ function K.makeApi(p)
     end
     -- Ask the desktop to redraw (after adding or removing a shortcut on it).
     function A.refreshDesktop() sys.desktop.refresh() end
+    -- Look for added or removed programs in /apps and /opt again.
+    function A.rescanApps()
+        K.scanApps()
+        sys.desktop.refresh()
+    end
     -- Run any program in a new window.
     function A.run(path, ...)
         if type(path) ~= "string" then return nil, "No program given" end

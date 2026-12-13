@@ -661,6 +661,64 @@ def main():
     check("up to date" in text(e), "Settings says it's up to date after updating")
     shot(e, "23_update_settings")
 
+    # ---- big screen mode (102x38, the Workstation's size), pins, Add Program
+    paste = os.path.join(tmp, "pastebin")
+    os.makedirs(os.path.join(paste, "raw"))
+    with open(os.path.join(paste, "raw", "abc123"), "w") as f:
+        f.write('print("Hi from a paste")\nos.pullEvent("key")\n')
+    with open(os.path.join(paste, "raw", "notlua"), "w") as f:
+        f.write("<html>Not found</html>")
+    big = os.path.join(tmp, "big")
+    install(big)
+    e = Emu(LUA, big, w=102, h=38, http_dir=paste, http_prefix="https://pastebin.com/")
+    e.boot()
+    e.run(3)
+    e.type("Aaron"); e.key("enter"); e.type("hunter2"); e.key("enter"); e.type("hunter2")
+    e.key("enter", settle=1.5)
+    rows = e.screen()
+    check(rows[-2].startswith("  Phoenix  ") and rows[-3].startswith("           "), "big screen: three-row taskbar with Phoenix on the middle row")
+    check(e.find("Recycle Bin"), "big screen: medium icons with full names")
+    shot(e, "24_big_desktop")
+    # pin Shell from its desktop icon, then open it from the taskbar
+    p = e.find("Shell")
+    e.click(p[0] + 1, p[1], button=2, settle=0.3)
+    p = e.find("Pin to taskbar")
+    e.click(p[0] + 1, p[1], settle=0.3)
+    check("shell" in open(os.path.join(big, "usr", "aaron", ".config", "phoenix.cfg")).read(), "pinning is saved for the user")
+    bar = e.screen()[-2]
+    x = bar.find(">_")
+    check(x > 0, "the pinned Shell shows on the taskbar")
+    e.click(x + 1, e.h - 1, settle=0.8)
+    check("Shell" in e.screen()[-2][x + 4:], "clicking the pin opens Shell")
+    shot(e, "25_big_pins")
+    # install from a Pastebin code in the Shell
+    e.type("install notlua Broken")
+    e.key("enter", settle=0.8)
+    check("isn't a Lua program" in text(e), "a paste that isn't Lua is refused")
+    e.type("install abc123 Hello Paste")
+    e.key("enter", settle=0.8)
+    check("Installed Hello Paste" in text(e), "install from a Pastebin code")
+    check(os.path.isfile(os.path.join(big, "opt", "hello-paste", "main.lua")), "it goes in /opt")
+    GROUPED["Hello Paste"] = "Programs"
+    menu(e, "Hello Paste")  # fails if it isn't under Programs
+    e.run(0.5)
+    check("Hi from a paste" in text(e), "the installed program runs from Start > Programs")
+    e.key("space", settle=0.3)
+    e.type("uninstall Hello Paste")
+    e.key("enter", settle=0.5)
+    check(not os.path.exists(os.path.join(big, "opt", "hello-paste")), "uninstall removes it")
+    # Add Program window
+    GROUPED["Add Program"] = "Utilities"
+    menu(e, "Add Program")
+    e.run(0.5)
+    check("Pastebin code or link" in text(e), "Add Program opens")
+    e.type("abc123")
+    e.key("tab")
+    e.type("Windowed")
+    e.key("enter", settle=0.8)
+    check(os.path.isfile(os.path.join(big, "opt", "windowed", "main.lua")) and "Installed." in text(e), "Add Program installs from the window")
+    shot(e, "26_add_program")
+
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")
     used = os.path.getsize(os.path.join(REPO, "startup.lua")) + sum(

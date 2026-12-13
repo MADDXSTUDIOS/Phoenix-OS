@@ -25,6 +25,8 @@ function builtins.help()
     print(" whoami, ver     who you are, system version")
     print(" update          check for and install updates")
     print(" update branch <name>  update from another branch")
+    print(" install <code|link> <name>  add a program")
+    print(" uninstall <name>  remove a program")
     print(" lock, logoff, reboot, shutdown")
     print(" exit            close this window")
     term.setTextColor(colors.white)
@@ -94,6 +96,39 @@ function builtins.update(a, b)
     print("Updated. Restarting...")
     sleep(1.5)
     phoenix.power.reboot()
+end
+
+function builtins.install(source, ...)
+    local name = table.concat({ ... }, " ")
+    if not source or name == "" then
+        print("Usage: install <pastebin code or link> <name>")
+        print("e.g.   install n6T2tgzu My Program")
+        return
+    end
+    local installer = require("installer")
+    print("Downloading...")
+    local id, err, why = installer.install(source, name)
+    if not id and why == "exists" then
+        write(err .. ". Replace it? (y/n) ")
+        if read():lower():sub(1, 1) ~= "y" then return end
+        id, err = installer.install(source, name, { replace = true })
+    end
+    if id then
+        term.setTextColor(colors.lime)
+        print("Installed " .. name .. ". It's in Start > Programs.")
+    else
+        term.setTextColor(colors.red)
+        print(err)
+    end
+    term.setTextColor(colors.white)
+end
+
+function builtins.uninstall(...)
+    local name = table.concat({ ... }, " ")
+    if name == "" then print("Usage: uninstall <name>") return end
+    local installer = require("installer")
+    local ok, err = installer.uninstall(installer.idFor(name))
+    print(ok and ("Removed " .. name .. ".") or err)
 end
 
 function builtins.lock() phoenix.power.lock() end

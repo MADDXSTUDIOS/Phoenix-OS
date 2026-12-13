@@ -87,6 +87,21 @@ build[2] = function(x)
         onChange = function(_, v) phoenix.settings.set("clock.mode", v and "real" or "game") end,
     }))
     form:add(ui.label({ x = x, y = 10, text = "(otherwise Minecraft time)", fg = colors.gray }))
+    -- Big screen layout: taller taskbar and bigger icons. Auto turns it on for
+    -- screens bigger than a standard advanced computer.
+    local modes = { auto = "Auto", on = "On", off = "Off" }
+    local order = { auto = "on", on = "off", off = "auto" }
+    form:add(ui.label({ x = x, y = 12, text = "Big screen layout" }))
+    local btn
+    btn = form:add(ui.button({
+        x = x, y = 13, text = " " .. modes[phoenix.settings.get("display.big", "auto")] .. " ",
+        onClick = function()
+            local next = order[phoenix.settings.get("display.big", "auto")] or "auto"
+            phoenix.settings.set("display.big", next)
+            btn.text = " " .. modes[next] .. " "
+        end,
+    }))
+    form:add(ui.label({ x = x + 8, y = 13, text = "bigger taskbar and icons", fg = colors.gray }))
 end
 
 build[3] = function(x, w, h)

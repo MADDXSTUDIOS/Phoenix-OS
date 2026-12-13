@@ -8,6 +8,7 @@ local sys = sys
 local native, theme = sys.native, sys.theme
 local WM = { stack = {}, active = nil, dirty = true, overlay = nil, popup = nil }
 local W, H
+local B, D = 1, 1 -- taskbar height, and the last row above it
 local prev = {}
 local nextId = 1
 local drag -- { win, mode = "move" | "resize", ox, oy, rw, rh }
@@ -25,16 +26,33 @@ local function clamp(v, lo, hi)
 end
 
 ------------------------------------------------------------------ geometry
+-- Screen size and big screen mode. On anything roomier than a standard advanced
+-- computer (51x19) Phoenix uses a taller taskbar and medium icons; the setting
+-- "display.big" (auto / on / off) can force it either way.
+local function layout()
+    W, H = native.getSize()
+    local mode = "auto"
+    if sys.kernel and sys.kernel.session then mode = sys.kernel.getSetting("display.big", "auto") end
+    local big
+    if mode == "on" then big = true
+    elseif mode == "off" then big = false
+    else big = W >= 80 and H >= 30 end
+    if H < 12 then big = false end
+    WM.big = big
+    B = big and 3 or 1
+    D = H - B
+end
+
 local function isMax(win) return win.state == "max" end
 
 -- Where the program's own area sits on screen: x, y, width, height.
 local function content(win)
-    if isMax(win) then return 1, 2, W, H - 2 end
+    if isMax(win) then return 1, 2, W, D - 1 end
     return win.x + 1, win.y + 1, win.w - 2, win.h - 2
 end
 
 local function outer(win)
-    if isMax(win) then return 1, 1, W, H - 1 end
+    if isMax(win) then return 1, 1, W, D end
     return win.x, win.y, win.w, win.h
 end
 
@@ -73,16 +91,18 @@ function WM.create(proc, o)
     local win = {
         id = nextId, proc = proc, state = "normal",
         title = type(o.title) == "string" and o.title or proc.name,
-        minW = num(o.minW, 18, 12, W), minH = num(o.minH, 5, 4, H - 1),
+        minW = num(o.minW, 18, 12, W), minH = num(o.minH, 5, 4, D),
         fixed = o.resizable == false,
     }
     nextId = nextId + 1
-    win.w = num(o.w, 40, win.minW, W)
-    win.h = num(o.h, 12, win.minH, H - 1)
+    -- On a big screen windows open a bit roomier than their standard size.
+    local grow = WM.big and 1.3 or 1
+    win.w = num((tonumber(o.w) or 40) * grow, 40, win.minW, W)
+    win.h = num((tonumber(o.h) or 12) * grow, 12, win.minH, D)
     -- Open near the middle, stepping down and right for each window already open.
     local step = (#WM.stack % 4) * 2
     win.x = clamp(math.floor((W - win.w) / 2) + 1 + step - 2, 1, W - win.w + 1)
-    win.y = clamp(math.floor((H - 1 - win.h) / 2) + step, 1, H - win.h)
+    win.y = clamp(math.floor((D - win.h) / 2) + step, 1, D - win.h + 1)
     if o.maximised and not win.fixed then win.state = "max" end
     local _, _, cw, ch = content(win)
     win.buf = window.create(native, 1, 1, cw, ch, false)
@@ -194,13 +214,14 @@ function WM.flush()
     if not WM.dirty then return end
     WM.dirty = false
     local overlay, popup = WM.overlay, WM.popup
-    local barT, barF, barB = sys.desktop.taskbar()
+    local bar = not overlay and sys.desktop.taskbar(B)
     for y = 1, H do
         local t, f, b
         if overlay then
             t, f, b = overlay.term.getLine(y)
-        elseif y == H then
-            t, f, b = barT, barF, barB
+        elseif y > D then
+            local r = bar[y - D]
+            t, f, b = r[1], r[2], r[3]
         else
             t, f, b = sys.desktop.row(y)
             for i = 1, #WM.stack do
@@ -219,7 +240,7 @@ function WM.flush()
             end
             local toast = WM.toast
             if toast then
-                local tx, ty = W - toast.w, H - toast.h
+                local tx, ty = W - toast.w, D - toast.h + 1
                 if y >= ty then t, f, b = splice(t, f, b, tx, toast.row(y - ty + 1)) end
             end
         end
@@ -241,7 +262,7 @@ function WM.flush()
     if buf and buf.getCursorBlink() then
         local cx, cy = buf.getCursorPos()
         local sx, sy = ox + cx - 1, oy + cy - 1
-        if cx >= 1 and cx <= cw and cy >= 1 and cy <= ch and sx >= 1 and sx <= W and sy >= 1 and sy <= (overlay and H or H - 1) then
+        if cx >= 1 and cx <= cw and cy >= 1 and cy <= ch and sx >= 1 and sx <= W and sy >= 1 and sy <= (overlay and H or D) then
             native.setCursorPos(sx, sy)
             native.setTextColour(buf.getTextColour())
             native.setCursorBlink(true)
@@ -297,10 +318,10 @@ local function mouse(name, a, x, y)
             local win = drag.win
             if drag.mode == "move" then
                 win.x = clamp(x - drag.ox, 3 - win.w, W - 2)
-                win.y = clamp(y - drag.oy, 1, H - 1)
+                win.y = clamp(y - drag.oy, 1, D)
             else
                 if drag.rw then win.w = clamp(x - win.x + 1, win.minW, math.max(win.minW, W - win.x + 1)) end
-                if drag.rh then win.h = clamp(y - win.y + 1, win.minH, math.max(win.minH, H - win.y)) end
+                if drag.rh then win.h = clamp(y - win.y + 1, win.minH, math.max(win.minH, D - win.y + 1)) end
                 fitBuffer(win, true)
             end
         elseif mouseTarget then
@@ -313,7 +334,7 @@ local function mouse(name, a, x, y)
         mouseTarget = nil
         return
     elseif name == "mouse_scroll" then
-        local win = not WM.popup and y < H and windowAt(x, y)
+        local win = not WM.popup and y <= D and windowAt(x, y)
         if win and part(win, x, y) == "content" then toProc(win, name, a, x, y) end
         return
     end
@@ -322,8 +343,8 @@ local function mouse(name, a, x, y)
     drag, mouseTarget = nil, nil
     local toast = WM.toast
     if toast then
-        local tx, ty = W - toast.w, H - toast.h
-        if x >= tx and x < tx + toast.w and y >= ty and y < H then
+        local tx, ty = W - toast.w, D - toast.h + 1
+        if x >= tx and x < tx + toast.w and y >= ty and y <= D then
             if WM.popup then WM.popup.close() end
             toast.click(x - tx + 1, y - ty + 1)
             return
@@ -341,10 +362,10 @@ local function mouse(name, a, x, y)
             return
         end
         popup.close()
-        if y == H then return end -- a click on the taskbar just closes the menu
+        if y > D then return end -- a click on the taskbar just closes the menu
     end
-    if y == H then
-        sys.desktop.taskbarClick(a, x)
+    if y > D then
+        sys.desktop.taskbarClick(a, x, y - D)
         return
     end
     local win = windowAt(x, y)
@@ -401,6 +422,8 @@ function WM.newOverlay(event)
 end
 
 function WM.size() return W, H end
+-- The last screen row above the taskbar, and the taskbar's height.
+function WM.desk() return D, B end
 
 -- A small message window owned by the system.
 function WM.alert(title, text)
@@ -499,11 +522,11 @@ function WM.splash(text)
 end
 
 function WM.resize()
-    W, H = native.getSize()
+    layout()
     for _, win in ipairs(WM.stack) do
         if not isMax(win) then
-            win.w, win.h = math.min(win.w, W), math.min(win.h, H - 1)
-            win.x, win.y = clamp(win.x, 3 - win.w, W - 2), clamp(win.y, 1, H - 1)
+            win.w, win.h = math.min(win.w, W), math.min(win.h, D)
+            win.x, win.y = clamp(win.x, 3 - win.w, W - 2), clamp(win.y, 1, D)
         end
         fitBuffer(win, true)
     end
@@ -513,7 +536,7 @@ function WM.resize()
 end
 
 function WM.init()
-    W, H = native.getSize()
+    layout()
     for colour, rgb in pairs(theme.palette) do native.setPaletteColour(colour, rgb) end
     native.setBackgroundColour(colors.black)
     native.clear()

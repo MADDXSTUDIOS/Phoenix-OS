@@ -7,7 +7,9 @@ local barMap = {}
 local generation = 0
 local lastIconClick
 local START = " Phoenix "
-local MENU_W = 22
+local START_BIG = "  Phoenix  "
+local function big() return sys.wm.big end
+local function menuWidth() return big() and 28 or 22 end
 
 local lightColours = {
     [colors.white] = true, [colors.yellow] = true, [colors.lightGray] = true, [colors.lime] = true,
@@ -19,6 +21,62 @@ local function hexOf(c) return sys.wm.hexOf[c] end
 -- Pictures for desktop shortcuts: a folder, and a page for files.
 local FOLDER_ICON = { { "\131\131\131\131", "11__", "4444" }, { "\143\143\143\143", "4444", "____" } }
 local DOC_ICON = { { "\157\140\147\129", "0088", "8800" }, { "\143\143\143\143", "0000", "____" } }
+-- Big-screen (6x3) versions, and a plain window picture for programs without an icon.
+local FOLDER_BIG = { { "\131\131\131\131\131\131", "111___", "444444" }, { "\128\128\128\128\128\128", "444444", "444444" }, { "\143\143\143\143\143\143", "444444", "______" } }
+local DOC_BIG = { { "\156\140\140\140\140\131", "000008", "888880" }, { "\136\140\140\132\128\128", "888800", "000000" }, { "\143\143\143\143\143\143", "000000", "______" } }
+local APP_ICON = { { "\131\131\131\131", "bbbb", "0000" }, { "\143\143\143\143", "0000", "____" } }
+local APP_BIG = { { "\131\131\131\131\131\131", "bbbbbb", "000000" }, { "\128\128\128\128\128\128", "000000", "000000" }, { "\143\143\143\143\143\143", "000000", "______" } }
+
+-- The icon to draw for an app: its own, else the plain window picture.
+local function appIcon(app, wantBig)
+    if wantBig then return app.iconBig or app.icon or APP_BIG end
+    return app.icon or APP_ICON
+end
+
+------------------------------------------------------------------ pinned programs
+-- Programs pinned to the taskbar, per user: the setting "taskbar.pins", app ids
+-- separated by commas.
+local function pins()
+    local out = {}
+    local K = sys.kernel
+    -- Nothing is pinned to start with on a standard screen, where the taskbar is tight.
+    for id in tostring(K.getSetting("taskbar.pins", big() and "files" or "")):gmatch("[^,]+") do
+        if K.apps[id] then out[#out + 1] = id end
+    end
+    return out
+end
+
+local function isPinned(id)
+    for _, p in ipairs(pins()) do if p == id then return true end end
+    return false
+end
+
+local function setPinned(id, on)
+    local list = {}
+    for _, p in ipairs(pins()) do if p ~= id then list[#list + 1] = p end end
+    if on then list[#list + 1] = id end
+    sys.kernel.setSetting("taskbar.pins", table.concat(list, ","))
+    sys.wm.dirty = true
+end
+
+local function isRunning(id)
+    for _, p in pairs(sys.kernel.procs) do
+        if p.app == id and p.win then return true end
+    end
+    return false
+end
+
+-- Icon colours against a background: "_" shows the background through, and any
+-- part the same colour as the background is swapped for one that stands out
+-- (a grey bin on a grey desktop would vanish otherwise).
+local function iconColours(colours, against, fill)
+    local swap = against == "f" and "7" or "f"
+    return (colours:gsub(".", function(c)
+        if c == "_" then return fill or against end
+        if c == against then return swap end
+        return c
+    end))
+end
 
 local function put(y, x, t, f, b)
     local r = rows[y]
@@ -42,37 +100,44 @@ local function build()
     local bg = hexOf(colour)
     local label = hexOf(lightColours[colour] and colors.black or colors.white)
     rows = {}
-    for y = 1, H - 1 do rows[y] = { (" "):rep(W), label:rep(W), bg:rep(W) } end
+    for y = 1, H do rows[y] = { (" "):rep(W), label:rep(W), bg:rep(W) } end
 
+    local D_ = select(1, sys.wm.desk())
     local mark = "Phoenix OS " .. sys.edition
     local markFg = colour == theme.desktop and hexOf(theme.desktopText) or label
-    put(H - 2, W - #mark, mark, markFg:rep(#mark), bg:rep(#mark))
+    put(D_ - 1, W - #mark, mark, markFg:rep(#mark), bg:rep(#mark))
 
     D.icons = {}
+    local isBig = big()
+    -- tile: label width, icon width/height, steps between tiles
+    local lw, iw, ih, sx, sy = 8, 4, 2, 10, 4
+    if isBig then lw, iw, ih, sx, sy = 11, 6, 3, 13, 5 end
     local col, line = 0, 0
     local function place(entry)
-        if 2 + line * 4 + 2 > H - 1 then col, line = col + 1, 0 end
-        local x, y = 2 + col * 10, 2 + line * 4
-        if x + 7 > W then return end
-        for i = 1, 2 do
-            local part = entry.icon and entry.icon[i]
-            if type(part) == "table" and #part[1] == 4 then
-                put(y + i - 1, x + 2, part[1], part[2]:gsub("_", bg), part[3]:gsub("_", bg))
+        if 2 + line * sy + ih > D_ then col, line = col + 1, 0 end
+        local x, y = 2 + col * sx, 2 + line * sy
+        if x + lw - 1 > W then return end
+        local icon = entry.icon
+        local ix = x + math.floor((lw - #(icon[1][1])) / 2)
+        for i = 1, #icon do
+            local part = icon[i]
+            if type(part) == "table" then
+                put(y + i - 1, ix, part[1], iconColours(part[2], bg), iconColours(part[3], bg))
             end
         end
-        local name = entry.name:sub(1, 8)
-        local pad = math.floor((8 - #name) / 2)
-        local text = (" "):rep(pad) .. name .. (" "):rep(8 - #name - pad)
+        local name = entry.name:sub(1, lw)
+        local pad = math.floor((lw - #name) / 2)
+        local text = (" "):rep(pad) .. name .. (" "):rep(lw - #name - pad)
         local selected = D.selected == entry.key
-        put(y + 2, x, text, (selected and "0" or label):rep(8), (selected and hexOf(theme.select) or bg):rep(8))
-        entry.x, entry.y = x, y
+        put(y + ih, x, text, (selected and "0" or label):rep(lw), (selected and hexOf(theme.select) or bg):rep(lw))
+        entry.x, entry.y, entry.w, entry.h = x, y, lw, ih + 1
         D.icons[#D.icons + 1] = entry
         line = line + 1
     end
     local K = sys.kernel
     for _, app in ipairs(K.appOrder) do
         if app.icon and app.desktop ~= false then
-            place({ key = "app:" .. app.id, name = app.name, icon = app.icon, app = app.id })
+            place({ key = "app:" .. app.id, name = app.name, icon = appIcon(app, isBig), app = app.id })
         end
     end
     -- shortcuts the user has put on their desktop (/usr/<name>/desktop/*.lnk)
@@ -85,11 +150,11 @@ local function build()
             if file:match("%.lnk$") then
                 local path = folder .. "/" .. file
                 local link = K.readShortcut(path)
-                local icon = DOC_ICON
+                local icon = isBig and DOC_BIG or DOC_ICON
                 if link and link.app and K.apps[link.app] then
-                    icon = K.apps[link.app].icon or DOC_ICON
+                    icon = appIcon(K.apps[link.app], isBig)
                 elseif link and link.target and fs.isDir(link.target) then
-                    icon = FOLDER_ICON
+                    icon = isBig and FOLDER_BIG or FOLDER_ICON
                 end
                 place({ key = "lnk:" .. path, name = (link and link.name) or file:sub(1, -5), icon = icon, shortcut = path })
             end
@@ -162,26 +227,83 @@ local function clockDetails()
 end
 
 ------------------------------------------------------------------ taskbar
-function D.taskbar()
+-- The taskbar is one row on a standard screen and three on a big one (text on
+-- the middle row). Returns { { text, fg, bg }, ... }, one entry per row.
+function D.taskbar(rowsN)
+    rowsN = rowsN or 1
+    local mid = rowsN == 3 and 2 or 1
     local W = sys.wm.size()
     local WM = sys.wm
+    local K = sys.kernel
+    local isBig = rowsN > 1
     local bar, text = hexOf(theme.taskbar), hexOf(theme.taskbarText)
-    local open = WM.popup ~= nil and WM.popup.start == true
-    local t = START
-    local f = hexOf(open and theme.start or theme.startText):rep(#START)
-    local b = hexOf(open and theme.startText or theme.start):rep(#START)
+    local R = {}
+    for r = 1, rowsN do R[r] = { "", "", "" } end
+    local width = 0
+    -- Add a piece of the bar: seg(r) gives its text and colours for row r.
+    local function add(w, seg)
+        for r = 1, rowsN do
+            local t, f, b = seg(r)
+            R[r][1], R[r][2], R[r][3] = R[r][1] .. t, R[r][2] .. f, R[r][3] .. b
+        end
+        width = width + w
+    end
+    -- A piece with text on the middle row and the same colours above and below.
+    local function plain(t, f, b)
+        add(#t, function(r)
+            if r == mid then return t, f, b end
+            -- keep separator characters going the full height of the bar
+            return (t:gsub("[^\149]", " ")), f, b
+        end)
+    end
+    barMap = {}
 
+    local startText = isBig and START_BIG or START
+    local open = WM.popup ~= nil and WM.popup.start == true
+    plain(startText, hexOf(open and theme.start or theme.startText):rep(#startText),
+        hexOf(open and theme.startText or theme.start):rep(#startText))
+
+    -- pinned programs
+    for _, id in ipairs(pins()) do
+        local app = K.apps[id]
+        local running = isRunning(id)
+        local x1 = width + 1
+        if isBig then
+            -- the program's icon in the lower two rows; a blue line under it while it's running
+            local icon = appIcon(app, false)
+            local under = running and hexOf(theme.select) or bar
+            add(6, function(r)
+                if r == 1 then return (" "):rep(6), text:rep(6), bar:rep(6) end
+                local part = icon[r - 1]
+                -- on the bottom row the running line shows through the icon's see-through edge
+                local fill = r == 3 and under or bar
+                local f, b = iconColours(part[2], bar, fill), iconColours(part[3], bar, fill)
+                return " " .. part[1] .. " ", text .. f .. text, bar .. b .. bar
+            end)
+            barMap[#barMap + 1] = { x1 = x1, x2 = width, pin = id }
+        else
+            -- one letter on the program's colour
+            local tile = (app.icon and app.icon[1][3]:sub(1, 1)) or hexOf(theme.select)
+            if tile == "_" then tile = hexOf(theme.select) end
+            tile = iconColours(tile, bar)
+            local letter = app.name:sub(1, 1):upper()
+            local fg = lightColours[2 ^ tonumber(tile, 16)] and "f" or "0"
+            plain(" " .. letter .. (running and "\7" or " "), text .. fg .. text, bar .. tile .. bar)
+            barMap[#barMap + 1] = { x1 = x1, x2 = width, pin = id }
+        end
+    end
+    if #pins() > 0 then plain(" ", text, bar) end
+
+    -- open windows
     local wins = {}
     for _, win in ipairs(WM.stack) do wins[#wins + 1] = win end
     table.sort(wins, function(a, c) return a.id < c.id end)
     local clock = " " .. D.clock .. " "
-    local tray = ""
-    for _, item in ipairs(D.tray) do tray = tray .. " " .. item.char end
-    local room = W - #START - #clock - #tray
-    barMap = {}
+    local trayW = 2 * #D.tray
+    local room = W - width - #clock - trayW
     local n = #wins
-    if n > 0 then
-        local bw = math.min(13, math.floor(room / n))
+    if n > 0 and room >= 4 then
+        local bw = math.min(isBig and 20 or 13, math.floor(room / n))
         if bw < 4 then bw = 4; n = math.floor(room / bw) end
         for i = 1, n do
             local win = wins[i]
@@ -189,33 +311,28 @@ function D.taskbar()
             local label = " " .. win.title
             if #label > bw - 1 then label = label:sub(1, bw - 1) end
             label = label .. (" "):rep(bw - 1 - #label)
-            barMap[#barMap + 1] = { x1 = #t + 1, x2 = #t + bw, win = win }
+            barMap[#barMap + 1] = { x1 = width + 1, x2 = width + bw, win = win }
             if active then
-                t = t .. label .. " "
-                f = f .. ("f"):rep(bw)
-                b = b .. hexOf(colors.lightGray):rep(bw)
+                plain(label .. " ", ("f"):rep(bw), hexOf(colors.lightGray):rep(bw))
             else
-                t = t .. label .. "\149"
-                f = f .. hexOf(win.state == "min" and colors.lightGray or theme.taskbarText):rep(bw - 1) .. bar
-                b = b .. bar:rep(bw - 1) .. hexOf(colors.lightGray)
+                plain(label .. "\149", hexOf(win.state == "min" and colors.lightGray or theme.taskbarText):rep(bw - 1) .. bar,
+                    bar:rep(bw - 1) .. hexOf(colors.lightGray))
             end
         end
     end
-    local gap = W - #t - #clock - #tray
-    t = t .. (" "):rep(gap)
-    f = f .. text:rep(gap)
-    b = b .. bar:rep(gap)
+    local gap = math.max(0, W - width - #clock - trayW)
+    plain((" "):rep(gap), text:rep(gap), bar:rep(gap))
     for _, item in ipairs(D.tray) do
-        item.x = #t + 2
-        t = t .. " " .. item.char
-        f = f .. text .. hexOf(item.on and theme.taskbarText or colors.lightGray)
-        b = b .. bar:rep(2)
+        item.x = width + 2
+        plain(" " .. item.char, text .. hexOf(item.on and theme.taskbarText or colors.lightGray), bar:rep(2))
     end
-    D.clockX = #t + 1
-    t = t .. clock
-    f = f .. text:rep(#clock)
-    b = b .. bar:rep(#clock)
-    return t, f, b
+    D.clockX = width + 1
+    plain(clock, text:rep(#clock), bar:rep(#clock))
+    for r = 1, rowsN do
+        local row = R[r]
+        if #row[1] > W then row[1], row[2], row[3] = row[1]:sub(1, W), row[2]:sub(1, W), row[3]:sub(1, W) end
+    end
+    return R
 end
 
 ------------------------------------------------------------------ start menu
@@ -238,16 +355,70 @@ local function menuRow(it, w, selected)
     return text .. (" "):rep(w - #text), fg:rep(w), bg:rep(w)
 end
 
-local FLY_W = 16
+-- A small menu at x, y in the Start menu's style (used for right-clicks on the desktop).
+local function popupMenu(x, y, items)
+    local WM = sys.wm
+    local W, H = WM.size()
+    local w = 4
+    for _, it in ipairs(items) do w = math.max(w, #it.text + 4) end
+    local h = #items
+    x = math.max(1, math.min(x, W - w + 1))
+    local D_ = sys.wm.desk()
+    y = math.max(1, math.min(y, D_ - h + 1))
+    WM.popup = {
+        x = x, y = y, w = w, h = h, close = closeMenu,
+        row = function(i) return menuRow(items[i], w, false) end,
+        click = function(_, _, row)
+            local it = items[row]
+            closeMenu()
+            if it and it.action then it.action() end
+        end,
+        key = function(k) if k ~= keys.leftCtrl then closeMenu() end end,
+    }
+    WM.dirty = true
+end
+
+-- Right-click menu for a program: open it, and pin it to (or unpin it from) the taskbar.
+local function appMenu(x, y, id)
+    local K = sys.kernel
+    local pinned = isPinned(id)
+    local app = K.apps[id]
+    local items = {
+        { text = "Open", action = function() K.launchApp(id) end },
+        { text = pinned and "Unpin from taskbar" or "Pin to taskbar", action = function() setPinned(id, not pinned) end },
+    }
+    -- programs added with Add Program can be removed from here too (administrators only)
+    if app and app.dir and app.dir:sub(1, 5) == "/opt/" and K.session and K.session.admin then
+        items[#items + 1] = { text = "Uninstall", action = function()
+            sys.wm.notify({
+                title = "Uninstall " .. app.name,
+                text = "Remove " .. app.name .. " and its files in " .. app.dir .. "?",
+                buttons = {
+                    { "Uninstall", function()
+                        if isPinned(id) then setPinned(id, false) end
+                        fs.delete(app.dir)
+                        K.scanApps()
+                        D.refresh()
+                    end },
+                    { "Cancel", function() end },
+                },
+            })
+        end }
+    end
+    popupMenu(x, y, items)
+end
+
 
 local function openMenu()
     local K = sys.kernel
-    local _, H = sys.wm.size()
+    local H = sys.wm.desk() -- the menu sits on top of the taskbar
+    local MENU_W = menuWidth()
+    local FLY_W = big() and 20 or 16
     -- Apps with a group (e.g. "Utilities") go in a sub-menu that pops out to the side.
     local items, groups = {}, {}
     for _, app in ipairs(K.appOrder) do
         if not app.hidden then
-            local entry = { text = app.name, action = function() K.launchApp(app.id) end }
+            local entry = { text = app.name, id = app.id, action = function() K.launchApp(app.id) end }
             if type(app.group) == "string" then
                 local g = groups[app.group]
                 if not g then
@@ -273,8 +444,8 @@ local function openMenu()
     items[#items + 1] = { text = "Sign out", action = function() K.power("logoff") end }
     items[#items + 1] = { text = "Restart", action = function() K.power("reboot") end }
     items[#items + 1] = { text = "Shut down", action = function() K.power("shutdown") end }
-    local h = math.min(#items + 2, H - 1) -- name bar, a blank line, then the items
-    local menuY = H - h
+    local h = math.min(#items + 2, H) -- name bar, a blank line, then the items
+    local menuY = H - h + 1
     local sel = 0
     local menu
 
@@ -288,7 +459,7 @@ local function openMenu()
         local fsel = 0
         local fh = #g.items
         local fly = { x = MENU_W + 1, w = FLY_W, h = fh, group = i }
-        fly.y = math.min(menuY + i + 1, H - fh) -- line up with the group's row, but stay above the taskbar
+        fly.y = math.min(menuY + i + 1, H - fh + 1) -- line up with the group's row, but stay above the taskbar
         local function run(j)
             local it = g.items[j]
             if it then
@@ -297,7 +468,14 @@ local function openMenu()
             end
         end
         fly.row = function(j) return menuRow(g.items[j], FLY_W, j == fsel) end
-        fly.click = function(_, _, y) run(y) end
+        fly.click = function(button, x, y)
+            local it = g.items[y]
+            if button == 2 and it and it.id then
+                appMenu(fly.x + x - 1, fly.y + y - 1, it.id)
+                return
+            end
+            run(y)
+        end
         fly.key = function(k)
             if k == keys.down then fsel = fsel % fh + 1
             elseif k == keys.up then fsel = (fsel - 2) % fh + 1
@@ -332,7 +510,12 @@ local function openMenu()
             end
             return menuRow(items[i - 2], MENU_W, i - 2 == sel)
         end,
-        click = function(_, _, y)
+        click = function(button, x, y)
+            local it = items[y - 2]
+            if button == 2 and it and it.id then
+                appMenu(x, menuY + y - 1, it.id)
+                return
+            end
             if menu.flyout and items[y - 2] ~= items[menu.flyout.group] then closeFlyout() end
             choose(y - 2)
         end,
@@ -353,14 +536,23 @@ local function openMenu()
     sys.wm.dirty = true
 end
 
-function D.taskbarClick(_, x)
+function D.taskbarClick(button, x)
     local WM = sys.wm
-    if x <= #START then
+    local K = sys.kernel
+    if x <= #(big() and START_BIG or START) then
         if WM.popup then closeMenu() else openMenu() end
         return
     end
     for _, m in ipairs(barMap) do
         if x >= m.x1 and x <= m.x2 then
+            if m.pin then
+                if button == 2 then
+                    appMenu(m.x1, select(1, WM.desk()), m.pin)
+                else
+                    K.launchApp(m.pin)
+                end
+                return
+            end
             if m.win == WM.active and m.win.state ~= "min" then WM.minimise(m.win) else WM.focusWindow(m.win) end
             return
         end
@@ -372,28 +564,6 @@ function D.taskbarClick(_, x)
 end
 
 ------------------------------------------------------------------ desktop icons
--- A small menu at x, y in the Start menu's style (used for right-clicks on the desktop).
-local function popupMenu(x, y, items)
-    local WM = sys.wm
-    local W, H = WM.size()
-    local w = 4
-    for _, it in ipairs(items) do w = math.max(w, #it.text + 4) end
-    local h = #items
-    x = math.max(1, math.min(x, W - w + 1))
-    y = math.max(1, math.min(y, H - h))
-    WM.popup = {
-        x = x, y = y, w = w, h = h, close = closeMenu,
-        row = function(i) return menuRow(items[i], w, false) end,
-        click = function(_, _, row)
-            local it = items[row]
-            closeMenu()
-            if it and it.action then it.action() end
-        end,
-        key = function(k) if k ~= keys.leftCtrl then closeMenu() end end,
-    }
-    WM.dirty = true
-end
-
 local function openIcon(icon)
     local K = sys.kernel
     if icon.app then
@@ -407,7 +577,7 @@ end
 function D.click(button, x, y)
     local hit
     for _, icon in ipairs(D.icons) do
-        if x >= icon.x and x < icon.x + 8 and y >= icon.y and y < icon.y + 3 then hit = icon end
+        if x >= icon.x and x < icon.x + icon.w and y >= icon.y and y < icon.y + icon.h then hit = icon end
     end
     if button == 2 then
         D.selected = hit and hit.key or nil
@@ -422,6 +592,8 @@ function D.click(button, x, y)
                     D.refresh()
                 end },
             })
+        elseif hit and hit.app and not K.apps[hit.app].hidden then
+            appMenu(x, y, hit.app)
         elseif hit then
             popupMenu(x, y, { { text = "Open", action = function() openIcon(hit) end } })
         else
@@ -453,6 +625,7 @@ function D.start()
     D.selected = nil
     D.clock = clockText()
     scanTray()
+    sys.wm.resize() -- picks up this user's big-screen setting, and rebuilds the desktop
     build()
     local function tick()
         if generation ~= mine then return end

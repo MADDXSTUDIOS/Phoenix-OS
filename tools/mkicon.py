@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Turn 8x6 pixel art into a Phoenix OS desktop icon (4x2 characters).
+"""Turn pixel art into a Phoenix OS desktop icon.
 
-Each character cell is 2 pixels wide and 3 tall, and can only hold two colours
-(that's how CC's teletext block characters work). Colours are CC hex digits
-(0 white ... f black); '_' means "show the desktop through here".
+8x6 pixels makes a normal icon (4x2 characters); 12x9 makes a big-screen icon
+(6x3 characters, saved as iconBig). Each character cell is 2 pixels wide and 3
+tall, and can only hold two colours (that's how CC's teletext block characters
+work). Colours are CC hex digits (0 white ... f black); '_' means "show the
+desktop through here".
 
-    python3 tools/mkicon.py < art.txt      # six lines of eight characters
+    python3 tools/mkicon.py < art.txt      # rows of pixel art, all the same width
 """
 import sys
 
 
 def convert(rows):
-    assert len(rows) == 6 and all(len(r) == 8 for r in rows), "need 6 rows of 8 characters"
+    h, w = len(rows), len(rows[0])
+    assert all(len(r) == w for r in rows) and w % 2 == 0 and h % 3 == 0, "width must be a multiple of 2, height of 3"
     out = []
-    for cy in range(2):
+    for cy in range(h // 3):
         text, fg, bg = "", "", ""
-        for cx in range(4):
+        for cx in range(w // 2):
             px = [rows[cy * 3 + y][cx * 2 + x] for y in range(3) for x in range(2)]
             colours = sorted(set(px))
             assert len(colours) <= 2, f"cell {cx},{cy} has more than two colours: {colours}"
@@ -26,7 +29,8 @@ def convert(rows):
             fg += f
             bg += b
         out.append('{ "%s", "%s", "%s" }' % (text, fg, bg))
-    return "icon = { " + ", ".join(out) + " },"
+    key = "iconBig" if w > 8 else "icon"
+    return key + " = { " + ", ".join(out) + " },"
 
 
 if __name__ == "__main__":
