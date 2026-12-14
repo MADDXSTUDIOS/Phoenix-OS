@@ -38,7 +38,7 @@ local AVATAR = {
 local AVATAR_W = 6
 
 local function drawAvatar(t, x, y, name, under)
-    local c = avatarColour(name)
+    local c = name == "guest" and "8" or avatarColour(name) -- guest is always grey
     for i, part in ipairs(AVATAR) do
         t.setCursorPos(x, y + i - 1)
         t.blit(part[1], part[2]:gsub("X", c):gsub("_", under), part[3]:gsub("X", c):gsub("_", under))
@@ -190,7 +190,8 @@ end
 local function showProfiles()
     local users = sys.users.list()
     table.sort(users, function(a, b) return a.name < b.name end)
-    local chosen = #users == 1 and users[1].name or nil
+    if sys.kernel.guestEnabled() then users[#users + 1] = { name = "guest", guest = true } end
+    local chosen = (#users == 1 and not users[1].guest) and users[1].name or nil
     show(function(form, W, H)
         local tileW = 13
         local perRow = math.max(1, math.min(#users, math.floor((W - 2) / tileW)))
@@ -215,7 +216,7 @@ local function showProfiles()
                 local x, y = left + col * tileW, self.y + row * 5
                 local on = u.name == chosen
                 drawAvatar(t, x + math.floor((tileW - AVATAR_W) / 2), y, u.name, on and "0" or "b")
-                local name = u.name:sub(1, tileW - 1)
+                local name = (u.guest and "Guest" or u.name):sub(1, tileW - 1)
                 t.setCursorPos(x, y + 3)
                 t.setBackgroundColour(on and colors.white or BG)
                 t.setTextColour(on and colors.black or colors.white)
@@ -227,6 +228,8 @@ local function showProfiles()
         function tiles:click(_, x, y)
             for _, s in ipairs(self.spots) do
                 if x >= s.x and x < s.x + tileW and y >= s.y and y < s.y + 5 then
+                    -- the guest tile signs straight in: no password
+                    if s.name == "guest" and sys.kernel.startGuest() then return end
                     chosen = s.name
                     msg.text = ""
                     pass:set("")
@@ -260,6 +263,7 @@ local function showText()
         local msg = form:add(ui.label({ x = px + 2, y = py + 5, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
         local function signIn()
             local name = trim(user.value):lower()
+            if name == "guest" and pass.value == "" and sys.kernel.startGuest() then return end
             local account = sys.users.verify(name, pass.value)
             if account then sys.kernel.startSession(account) else failed(name, pass, msg, form, "Wrong username or password") end
         end
@@ -272,6 +276,7 @@ end
 
 function L.show()
     if sys.users.count() == 0 then return L.setup() end
+    sys.kernel.wipeGuest() -- anything a guest left behind (say, the power went mid-session)
     if L.style() == "text" then return showText() end
     return showProfiles()
 end
@@ -287,12 +292,19 @@ function L.lock()
         local top = centredTop(H, 8) -- tile, name, password, sign out
         backdrop(form, W, H, function(t)
             drawAvatar(t, math.floor((W - AVATAR_W) / 2) + 1, top, name, "b")
-            local text = name .. "  \7  Locked"
+            local text = (name == "guest" and "Guest" or name) .. "  \7  Locked"
             t.setCursorPos(math.floor((W - #text) / 2) + 1, top + 3)
             t.setBackgroundColour(BG)
             t.setTextColour(colors.white)
             t.write(text)
         end)
+        if K.session.guest then -- no password to ask for
+            form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 5, text = " Unlock ", bg = theme.start, fg = colors.white,
+                onClick = function() sys.wm.overlay = nil sys.wm.invalidate() end }))
+            form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 7, text = "Sign out", bg = colors.gray, fg = colors.white,
+                onClick = function() K.power("logoff") end }))
+            return
+        end
         local pass, msg
         local function unlock()
             if sys.users.verify(name, pass.value) then

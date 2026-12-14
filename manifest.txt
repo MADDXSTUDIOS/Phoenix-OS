@@ -1,6 +1,6 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 0.2.0-dev
-# build = 6ea5e024f6c65448
+# build = 8dec89a32675281b
 startup.lua
 system/boot.lua
 system/desktop.lua
@@ -10,6 +10,7 @@ system/shelllib.lua
 system/theme.lua
 system/users.lua
 system/wallpaper.lua
+system/whatsnew.txt
 system/wm.lua
 lib/installer.lua
 lib/sha256.lua
@@ -34,3 +35,5 @@ apps/taskmgr/app.cfg
 apps/taskmgr/main.lua
 apps/viewer/app.cfg
 apps/viewer/main.lua
+apps/whatsnew/app.cfg
+apps/whatsnew/main.lua

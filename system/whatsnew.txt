@@ -1,0 +1,12 @@
+# id = 0.2.0-dev.1
+Phoenix OS 0.2.0
+- New sign-in screen: tap your account's tile and type your password. Settings > Users can switch to a username box instead.
+- Guest account: switch it on in Settings > Users. No password, and everything is wiped when the guest signs out.
+- Volume: tap the sound icon by the clock for a slider and mute. It works for every program's sound.
+- Ember Store: browse, install and update apps. Phoenix Music is the first one.
+- Wallpapers: eight built in, the Phoenix OS logo by default. Settings > Personalise.
+- Big screen mode for screens bigger than a standard computer.
+- Pin programs to the taskbar: right-click them in the Start menu or on the desktop.
+- Add Program installs anything from Pastebin or a link.
+- Updates now turn up while you're signed in, not just when you sign in.
+- This window: after each update, you'll see what's new once.

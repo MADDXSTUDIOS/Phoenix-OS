@@ -43,7 +43,7 @@ function U.validName(name)
     if type(name) ~= "string" or #name < 1 then return false, "Enter a username" end
     if #name > 16 then return false, "Username is too long (16 max)" end
     if not name:match("^[a-z0-9][a-z0-9._-]*$") then return false, "Use letters, numbers, . - _ only" end
-    if name == "system" or name == "root" then return false, "That name is reserved" end
+    if name == "system" or name == "root" or name == "guest" then return false, "That name is reserved" end
     return true
 end
 

@@ -853,8 +853,56 @@ end
 ------------------------------------------------------------------ sessions and power
 function K.power(action) K.pending = action end
 
+------------------------------------------------------------------ guest
+-- The guest account: no password, standard rights, and a fresh empty home each
+-- time; everything in /usr/guest is deleted when guest signs out. Switched on in
+-- Settings > Users (/etc/login.cfg: guest = true).
+function K.loginConfig()
+    return privileged(function()
+        if not orig.fs.exists("/etc/login.cfg") then return {} end
+        local f = orig.fs.open("/etc/login.cfg", "r")
+        local cfg = textutils.unserialize(f.readAll() or "")
+        f.close()
+        return type(cfg) == "table" and cfg or {}
+    end)
+end
+
+function K.guestEnabled() return K.loginConfig().guest == true end
+
+function K.wipeGuest()
+    privileged(function()
+        if orig.fs.exists("/usr/guest") then orig.fs.delete("/usr/guest") end
+    end)
+end
+
+function K.startGuest()
+    if not K.guestEnabled() then return false end
+    K.wipeGuest()
+    privileged(function()
+        orig.fs.makeDir("/usr/guest")
+        orig.fs.makeDir("/usr/guest/documents")
+    end)
+    K.startSession({ name = "guest", admin = false, guest = true })
+    sys.wm.alert("Guest account", "You're signed in as a guest. Anything you save or change is deleted when you sign out, so the next person starts fresh. Guests can't install apps or change system settings.")
+    return true
+end
+
+------------------------------------------------------------------ what's new
+-- After an update, each user sees /system/whatsnew.txt once. Its "# id =" line
+-- changes when there's something new to say; small fixes keep the same id.
+local function whatsNewId()
+    return privileged(function()
+        if not orig.fs.exists("/system/whatsnew.txt") then return nil end
+        local f = orig.fs.open("/system/whatsnew.txt", "r")
+        local text = f.readAll() or ""
+        f.close()
+        return text:match("#%s*id%s*=%s*(%S+)")
+    end)
+end
+
 function K.startSession(user)
-    K.session = { name = user.name, admin = user.admin, started = epoch("utc"), settings = K.loadSettings(user.name) }
+    local fresh = not user.guest and not privileged(orig.fs.exists, settingsPath(user.name)) -- a brand-new account
+    K.session = { name = user.name, admin = user.admin, guest = user.guest, started = epoch("utc"), settings = K.loadSettings(user.name) }
     -- CraftOS settings: the computer's own, then this user's on top
     if realG.settings then
         privileged(function()
@@ -871,6 +919,12 @@ function K.startSession(user)
     if user.admin then
         K.after(3, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
+    end
+    -- What's new: shown once per user after an update (not to guests or brand-new accounts)
+    local id = whatsNewId()
+    if id and not user.guest and K.getSetting("whatsnew.seen") ~= id then
+        K.setSetting("whatsnew.seen", id)
+        if not fresh and K.apps.whatsnew then K.after(1, function() K.launchApp("whatsnew") end) end
     end
 end
 
@@ -919,9 +973,11 @@ end
 function K.endSession()
     for _, p in ipairs(K.list()) do K.kill(p) end
     if K.session then K.log("INFO", K.session.name .. " signed out") end
+    local wasGuest = K.session and K.session.guest
     sys.desktop.stop()
     sys.wm.toast = nil
     K.session = nil
+    if wasGuest then K.wipeGuest() end
 end
 
 -- A kernel timer: fn runs in the kernel after t seconds.
