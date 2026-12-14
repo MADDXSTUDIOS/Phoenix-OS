@@ -61,6 +61,7 @@ end
 -- Devices (CraftOS-PC only): add or remove pretend speakers and modems with a tap,
 -- since a phone or tablet has no keyboard for the attach command.
 local SIDES = { "top", "bottom", "left", "right", "front", "back" }
+local devicesSel -- the side picked on the Devices page, kept when the page redraws
 build[5] = function(x, w, h)
     heading(x, "Devices")
     local items = {}
@@ -68,28 +69,31 @@ build[5] = function(x, w, h)
         local kind = peripheral.getType(side)
         items[#items + 1] = { text = " " .. side .. (" "):rep(8 - #side) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
     end
-    local list = form:add(ui.list({ x = x, y = 4, w = w, h = #SIDES, items = items, bg = colors.lightGray }))
+    local list = form:add(ui.list({ x = x, y = 4, w = w, h = #SIDES, items = items, bg = colors.lightGray, sel = devicesSel or 1 }))
+    -- Adds to the side picked in the list; if that side is taken, says so.
     local function add(kind)
-        for _, side in ipairs(SIDES) do
-            if not peripheral.isPresent(side) then
-                local ok = periphemu.create(side, kind)
-                if not ok then ui.message(t, "Devices", "Couldn't add a " .. kind .. ".") end
-                rebuild()
-                return
-            end
+        local side = SIDES[list.sel]
+        if not side then ui.message(t, "Devices", "Pick a side in the list first.") return end
+        if peripheral.isPresent(side) then
+            ui.message(t, "Devices", side .. " already has a " .. tostring(peripheral.getType(side)) .. ". Remove it first, or pick an empty side.")
+            return
         end
-        ui.message(t, "Devices", "Every side has something on it. Remove one first.")
+        if not periphemu.create(side, kind) then ui.message(t, "Devices", "Couldn't add a " .. kind .. " on " .. side .. ".") end
+        devicesSel = list.sel
+        rebuild()
     end
     if not admin then
         form:add(ui.label({ x = x, y = 11, w = w, text = "Administrators can add devices.", fg = colors.gray }))
         return
     end
+    form:add(ui.label({ x = x, y = 10, text = "Pick a side, then:", fg = colors.gray }))
     form:add(ui.button({ x = x, y = 11, text = "+ Speaker", onClick = function() add("speaker") end }))
     form:add(ui.button({ x = x + 12, y = 11, text = "+ Modem", onClick = function() add("modem") end }))
     form:add(ui.button({ x = x, y = 13, text = "Remove", onClick = function()
         local side = SIDES[list.sel]
         if side and peripheral.isPresent(side) then
             periphemu.remove(side)
+            devicesSel = list.sel
             rebuild()
         end
     end }))

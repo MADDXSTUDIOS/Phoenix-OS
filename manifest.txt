@@ -1,6 +1,6 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 0.1.2-dev
-# build = f71836e354f5f9c2
+# build = 027cf88b24181bb9
 startup.lua
 system/boot.lua
 system/desktop.lua
