@@ -4,6 +4,8 @@ local t = term.current()
 local user, admin = phoenix.user()
 local form = ui.form(t)
 local pages = { "System", "Personalise", "Users", "Updates" }
+-- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
+if periphemu then pages[#pages + 1] = "Devices" end
 local page = 1
 local startWith = ... -- "update": opened from the update notification
 if startWith == "update" then page = 4 end
@@ -54,6 +56,43 @@ build[1] = function(x, w)
             end
         end }))
     end
+end
+
+-- Devices (CraftOS-PC only): add or remove pretend speakers and modems with a tap,
+-- since a phone or tablet has no keyboard for the attach command.
+local SIDES = { "top", "bottom", "left", "right", "front", "back" }
+build[5] = function(x, w, h)
+    heading(x, "Devices")
+    local items = {}
+    for _, side in ipairs(SIDES) do
+        local kind = peripheral.getType(side)
+        items[#items + 1] = { text = " " .. side .. (" "):rep(8 - #side) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
+    end
+    local list = form:add(ui.list({ x = x, y = 4, w = w, h = #SIDES, items = items, bg = colors.lightGray }))
+    local function add(kind)
+        for _, side in ipairs(SIDES) do
+            if not peripheral.isPresent(side) then
+                local ok = periphemu.create(side, kind)
+                if not ok then ui.message(t, "Devices", "Couldn't add a " .. kind .. ".") end
+                rebuild()
+                return
+            end
+        end
+        ui.message(t, "Devices", "Every side has something on it. Remove one first.")
+    end
+    if not admin then
+        form:add(ui.label({ x = x, y = 11, w = w, text = "Administrators can add devices.", fg = colors.gray }))
+        return
+    end
+    form:add(ui.button({ x = x, y = 11, text = "+ Speaker", onClick = function() add("speaker") end }))
+    form:add(ui.button({ x = x + 12, y = 11, text = "+ Modem", onClick = function() add("modem") end }))
+    form:add(ui.button({ x = x, y = 13, text = "Remove", onClick = function()
+        local side = SIDES[list.sel]
+        if side and peripheral.isPresent(side) then
+            periphemu.remove(side)
+            rebuild()
+        end
+    end }))
 end
 
 local light = { [colors.white] = true, [colors.yellow] = true, [colors.lightGray] = true, [colors.lime] = true,

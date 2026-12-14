@@ -56,12 +56,13 @@ native.setCursorBlink(false)
 centre(math.floor(h / 2) - 1, "P H O E N I X   O S", colors.orange)
 centre(math.floor(h / 2) + 1, "Starting...", colors.lightGray)
 if config.recovery then
-    centre(h, "Press F8 for recovery", colors.gray)
-    local timer = os.startTimer(0.8)
+    -- F8, or a tap on the screen for touch screens with no keyboard (a bit longer to tap on those)
+    centre(h, mobile and "Tap here for recovery" or "Press F8 for recovery", colors.gray)
+    local timer = os.startTimer(mobile and 2 or 0.8)
     while true do
-        local ev, a = os.pullEventRaw()
+        local ev, a, _, y = os.pullEventRaw()
         if ev == "timer" and a == timer then break end
-        if ev == "key" and a == keys.f8 then
+        if (ev == "key" and a == keys.f8) or (ev == "mouse_click" and y >= h - 1) then
             resetScreen()
             print("Phoenix OS recovery: you are in CraftOS.")
             print("Type 'reboot' to start Phoenix OS again.")
@@ -112,10 +113,25 @@ print()
 term.setTextColour(colors.lightGray)
 print("Saved to /etc/crash.log")
 print("R = restart" .. (config.recovery and "    C = CraftOS" or ""))
+-- the same as buttons, for touch screens
+print()
+local _, by = term.getCursorPos()
+term.setBackgroundColour(colors.orange)
+term.setTextColour(colors.white)
+term.write(" Restart ")
+term.setBackgroundColour(colors.black)
+term.write("  ")
+if config.recovery then
+    term.setBackgroundColour(colors.gray)
+    term.write(" CraftOS ")
+end
+term.setBackgroundColour(colors.black)
+term.setTextColour(colors.white)
 while true do
-    local ev, a = os.pullEventRaw()
-    if ev == "key" and a == keys.r then os.reboot() end
-    if ev == "key" and a == keys.c and config.recovery then
+    local ev, a, x, y = os.pullEventRaw()
+    local tapped = ev == "mouse_click" and y == by
+    if (ev == "key" and a == keys.r) or (tapped and x <= 9) then os.reboot() end
+    if config.recovery and ((ev == "key" and a == keys.c) or (tapped and x >= 12 and x <= 20)) then
         term.clear()
         term.setCursorPos(1, 1)
         return
