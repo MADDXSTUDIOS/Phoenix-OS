@@ -2,11 +2,13 @@
 -- Installed programs live in /opt and show up under Start > Programs.
 local ui = require("ui")
 local installer = require("installer")
+local icons = require("icons")
 local t = term.current()
 local _, admin = phoenix.user()
 local form = ui.form(t)
 local source, name, desktop, list, status
 local installed = {}
+local iconChoice = 1 -- 1 = letter tile, then the built-in set
 
 local function refresh()
     installed = installer.list()
@@ -25,13 +27,14 @@ local function add()
     if not admin then say("Only administrators can add programs.", colors.red) return end
     say("Downloading...", colors.gray)
     form:draw()
-    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value })
+    local iconId = iconChoice > 1 and icons.set[iconChoice - 1].id or nil
+    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId })
     if not id and why == "exists" then
         if ui.message(t, "Add Program", err .. ". Replace it?", { "Replace", "Cancel" }) ~= 1 then
             say("Nothing changed.")
             return
         end
-        id, err = installer.install(source.value, name.value, { desktop = desktop.value, replace = true })
+        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, replace = true })
     end
     if id then
         say("Installed. It's in Start > Programs.", colors.green)
@@ -61,13 +64,38 @@ local function layout()
     form:add(ui.label({ x = 2, y = 4, text = "Name" }))
     name = form:add(ui.input({ x = 2, y = 5, w = w - 13, placeholder = "My Program", onEnter = add }))
     form:add(ui.button({ x = w - 8, y = 5, text = " Add ", onClick = add, disabled = not admin }))
-    desktop = form:add(ui.checkbox({ x = 2, y = 7, text = "Put an icon on the desktop", value = false }))
-    form:add(ui.label({ x = 2, y = 9, text = "Installed programs" }))
-    list = form:add(ui.list({ x = 2, y = 10, w = w - 13, h = math.max(1, h - 11), onOpen = function()
+    -- Icon: step through the letter tile and the built-in set with the arrows
+    form:add(ui.label({ x = 2, y = 7, text = "Icon" }))
+    local preview = { x = 11, y = 7 }
+    function preview:hit() return false end
+    function preview:draw()
+        local small, label
+        if iconChoice == 1 then
+            small = icons.letter(name and name.value ~= "" and name.value or "?")
+            label = "Letter"
+        else
+            small, label = icons.set[iconChoice - 1].icon, icons.set[iconChoice - 1].name
+        end
+        for r, part in ipairs(small) do
+            t.setCursorPos(self.x, self.y + r - 1)
+            t.blit(part[1], part[2]:gsub("_", "0"), part[3]:gsub("_", "0"))
+        end
+        t.setCursorPos(self.x + 9, self.y)
+        t.setBackgroundColour(colors.white)
+        t.setTextColour(colors.gray)
+        t.write((label .. "          "):sub(1, 10))
+    end
+    local count = #icons.set + 1
+    form:add(ui.button({ x = 7, y = 7, text = "<", onClick = function() iconChoice = (iconChoice - 2) % count + 1 end }))
+    form:add(ui.button({ x = 16, y = 7, text = ">", onClick = function() iconChoice = iconChoice % count + 1 end }))
+    form:add(preview)
+    desktop = form:add(ui.checkbox({ x = 2, y = 10, text = "Put it on the desktop", value = false }))
+    form:add(ui.label({ x = 2, y = 12, text = "Installed programs" }))
+    list = form:add(ui.list({ x = 2, y = 13, w = w - 13, h = math.max(1, h - 14), onOpen = function()
         local app = installed[list.sel]
         if app then phoenix.launch(app.id) end
     end }))
-    form:add(ui.button({ x = w - 9, y = 10, text = "Remove", onClick = remove, disabled = not admin }))
+    form:add(ui.button({ x = w - 9, y = 13, text = "Remove", onClick = remove, disabled = not admin }))
     status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray }))
     if not admin then say("Sign in as an administrator to add or remove programs.") end
     form:setFocus(source)

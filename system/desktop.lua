@@ -27,10 +27,18 @@ local DOC_BIG = { { "\156\140\140\140\140\131", "000008", "888880" }, { "\136\14
 local APP_ICON = { { "\131\131\131\131", "bbbb", "0000" }, { "\143\143\143\143", "0000", "____" } }
 local APP_BIG = { { "\131\131\131\131\131\131", "bbbbbb", "000000" }, { "\128\128\128\128\128\128", "000000", "000000" }, { "\143\143\143\143\143\143", "000000", "______" } }
 
--- The icon to draw for an app: its own, else the plain window picture.
+-- The icon to draw for an app: its own, else a letter tile made from its name.
+local builtinIcons
 local function appIcon(app, wantBig)
-    if wantBig then return app.iconBig or app.icon or APP_BIG end
-    return app.icon or APP_ICON
+    if wantBig and app.iconBig then return app.iconBig end
+    if app.icon then return app.icon end -- a big screen makes do with the small one
+    if not builtinIcons then
+        local ok, lib = pcall(dofile, "/lib/icons.lua")
+        builtinIcons = ok and lib or false
+    end
+    if not builtinIcons then return wantBig and APP_BIG or APP_ICON end
+    local small, big = builtinIcons.letter(app.name)
+    return wantBig and big or small
 end
 
 ------------------------------------------------------------------ pinned programs
@@ -542,8 +550,9 @@ local function appMenu(x, y, id)
             D.refresh()
         end }
     end
-    -- programs added with Add Program can be removed from here too (administrators only)
+    -- programs added with Add Program or Ember Store: change icon, uninstall (administrators only)
     if app and app.dir and app.dir:sub(1, 5) == "/opt/" and K.session and K.session.admin then
+        items[#items + 1] = { text = "Change icon", action = function() K.launchApp("iconpick", { id, n = 1 }) end }
         items[#items + 1] = { text = "Uninstall", action = function()
             sys.wm.notify({
                 title = "Uninstall " .. app.name,

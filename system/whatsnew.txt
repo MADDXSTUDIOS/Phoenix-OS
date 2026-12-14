@@ -1,5 +1,9 @@
-# id = 0.2.2
-Phoenix OS 0.2.2
+# id = 0.2.3
+Phoenix OS 0.2.3
+- Icons for programs that don't have one: a letter tile by default, or pick one of 12 built-in icons when you add a program.
+- Right-click an installed program and choose Change icon to swap it any time.
+
+Also in 0.2.2:
 - Tidier desktop: just Files, Ember Store, the Recycle Bin and anything you install.
 - Drag desktop icons wherever you like. Drop one on another to swap them.
 - Right-click any program in the Start menu to add it to the desktop (or remove it).

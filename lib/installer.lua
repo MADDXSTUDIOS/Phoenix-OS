@@ -8,10 +8,6 @@
 --   for _, app in ipairs(installer.list()) do print(app.id, app.name, app.source) end
 local I = {}
 
--- A plain window picture for installed programs that ask for a desktop icon.
-local ICON = { { "\131\131\131\131", "bbbb", "0000" }, { "\143\143\143\143", "0000", "____" } }
-local ICON_BIG = { { "\131\131\131\131\131\131", "bbbbbb", "000000" }, { "\128\128\128\128\128\128", "000000", "000000" }, { "\143\143\143\143\143\143", "000000", "______" } }
-
 -- "n6T2tgzu" or "pastebin.com/n6T2tgzu" -> the raw Pastebin link; any other link stays as it is.
 function I.resolve(source)
     source = (source or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -64,7 +60,12 @@ function I.install(source, name, opts)
     f.close()
     local cfg = { name = name, source = url, installed = os.epoch("utc"), w = 46, h = 15 }
     if opts.group then cfg.group = opts.group end
-    if opts.desktop then cfg.icon, cfg.iconBig = ICON, ICON_BIG end
+    -- its icon: one from the built-in set, or a letter tile from its name
+    local icons = require("icons")
+    local small, big = icons.get(opts.icon or "")
+    if not small then small, big = icons.letter(name) end
+    cfg.icon, cfg.iconBig = small, big
+    cfg.desktop = opts.desktop == true
     f = fs.open(dir .. "/app.cfg", "w")
     f.write(textutils.serialize(cfg))
     f.close()
@@ -83,6 +84,27 @@ function I.uninstall(id)
 end
 
 -- Installed programs: { { id, name, source }, ... }
+-- Give an installed program a different icon: an id from the built-in set, or
+-- "letter" for its letter tile.
+function I.setIcon(id, iconId)
+    local _, admin = phoenix.user()
+    if not admin then return nil, "Only administrators can change program icons" end
+    local path = "/opt/" .. tostring(id) .. "/app.cfg"
+    local f = fs.open(path, "r")
+    if not f then return nil, "No program called " .. tostring(id) end
+    local cfg = textutils.unserialize(f.readAll() or "") or {}
+    f.close()
+    local icons = require("icons")
+    local small, big = icons.get(iconId)
+    if not small then small, big = icons.letter(cfg.name or id) end
+    cfg.icon, cfg.iconBig = small, big
+    f = fs.open(path, "w")
+    f.write(textutils.serialize(cfg))
+    f.close()
+    phoenix.rescanApps()
+    return true
+end
+
 function I.list()
     local out = {}
     if not fs.isDir("/opt") then return out end

@@ -8,6 +8,7 @@ fake key presses and clicks, and checks what ends up on screen. Screenshots of
 each stage are saved if a folder is given.
 """
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -779,9 +780,40 @@ def main():
     e.type("abc123")
     e.key("tab")
     e.type("Windowed")
-    e.key("enter", settle=0.8)
-    check(os.path.isfile(os.path.join(big, "opt", "windowed", "main.lua")) and "Installed." in text(e), "Add Program installs from the window")
+    check("Letter" in text(e), "Add Program starts on the letter tile icon")
+    p = e.find("Letter")
+    rows = e.screen()
+    gx = rows[p[1] - 1].rfind(">", 0, p[0])  # the > arrow before the name
+    e.click(gx + 1, p[1], settle=0.2)
+    e.click(gx + 1, p[1], settle=0.2)
+    check("Game" in text(e), "the arrows step through the icons")
     shot(e, "26_add_program")
+    p = e.find("Windowed")
+    e.click(p[0] + 2, p[1], settle=0.2)
+    e.key("enter", settle=0.8)
+    cfg = os.path.join(big, "opt", "windowed", "app.cfg")
+    check(os.path.isfile(os.path.join(big, "opt", "windowed", "main.lua")) and "Installed." in text(e), "Add Program installs from the window")
+    game = re.search(r'id = "game".*?icon = (\{.*?\}), iconBig', open(os.path.join(REPO, "lib", "icons.lua"), encoding="latin-1").read())
+    check("iconBig" in open(cfg, encoding="latin-1").read(), "with the chosen icon saved")
+    # Change icon from the Start menu (close Add Program first: its list says Windowed too)
+    rows = e.screen()
+    wy = next(i for i, r in enumerate(rows) if "Add Program" in r and "_  +  " in r)
+    e.click(rows[wy].find("_  +  ", rows[wy].find("Add Program")) + 7, wy + 1, settle=0.5)
+    GROUPED["Windowed"] = "Programs"
+    e.click(3, e.h - 1, settle=0.3)
+    p = e.find("  Programs")
+    e.click(p[0] + 3, p[1], settle=0.3)
+    p = e.find("  Windowed")
+    e.click(p[0] + 3, p[1], button=2, settle=0.3)
+    p = e.find("Change icon")
+    check(p, "installed programs have Change icon on right-click")
+    before = open(cfg, encoding="latin-1").read()
+    e.click(p[0] + 1, p[1], settle=0.8)
+    check("Tap an icon for Windowed" in text(e), "Change icon opens the icon picker")
+    shot(e, "26b_change_icon")
+    p = e.find("Clock")
+    e.click(p[0] + 1, p[1] - 1, settle=0.8)
+    check(open(cfg, encoding="latin-1").read() != before, "tapping an icon changes it")
     # wallpaper picker
     menu(e, "Settings")
     p = e.find("Personalise")
