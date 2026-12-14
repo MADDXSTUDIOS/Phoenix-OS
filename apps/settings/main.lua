@@ -297,6 +297,7 @@ build[4] = function(x, w, h)
         form:add(ui.label({ x = x + 10, y = 5, w = w - 10, text = update.getBranch() }))
     end
     status = form:add(ui.label({ x = x, y = 7, w = w, text = upStatus or "", fg = colors.blue }))
+    form:add(ui.button({ x = x + w - 12, y = 4, text = "What's new", onClick = function() phoenix.launch("whatsnew") end }))
     local detail = form:add(ui.label({ x = x, y = 8, w = w, text = "", fg = colors.gray }))
     if found and found.available then
         detail.text = "New: " .. update.describe(found) .. (found.commit and (" [" .. found.commit .. "]") or "")

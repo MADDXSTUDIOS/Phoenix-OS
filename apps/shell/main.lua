@@ -24,6 +24,7 @@ function builtins.help()
     print(" kill <pid>      stop a program")
     print(" whoami, ver     who you are, system version")
     print(" update          check for and install updates")
+    print(" whatsnew        what changed in this version")
     if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
     print(" uninstall <name>  remove a program")
@@ -130,6 +131,8 @@ function builtins.uninstall(...)
     local ok, err = installer.uninstall(installer.idFor(name))
     print(ok and ("Removed " .. name .. ".") or err)
 end
+
+function builtins.whatsnew() phoenix.launch("whatsnew") end
 
 function builtins.lock() phoenix.power.lock() end
 function builtins.logoff() phoenix.power.logoff() end
