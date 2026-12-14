@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.2.0-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.2.1-dev**.
 
 ## What's in it
 
@@ -47,7 +47,11 @@ up to date. Until the first release, `main` has nothing to update from, so stay 
 
 - `main` holds releases only. Until the first one it's a placeholder (README plus an installer
   that shows "under development"); normal computers will update from here once it's released.
-- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `0.2.0-dev`.
+- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `0.2.1-dev`.
+- Version numbers are `major.minor.patch`: the patch number goes up with each batch of
+  changes, the minor number for a big set of features, and the major number at 1.0, the
+  first full release. `system/whatsnew.txt` holds the notes shown after an update; change
+  its `# id` line when there's something new to tell people.
   Install a test computer from it with the `install.lua dev` command above.
 - Builds handed to other people to test get `-alpha.1`, `-alpha.2` (rough, things missing),
   then `-beta.1`... (feature-complete, bug fixing).
