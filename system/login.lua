@@ -99,6 +99,16 @@ local function backdrop(form, W, H, extra)
     end
 end
 
+-- The top row for a block of `rows` rows, centred in the clear space between the
+-- top of the screen and the swooshes above the logo (matches pictures.signin).
+local function centredTop(H, rows)
+    local ph = H * 3
+    local mini = ph < 90
+    local topPx = math.floor((ph - (mini and 6 or 16) - (mini and 5 or 8)) / 3) * 3
+    local clearTo = math.floor((topPx - ph * 0.12) / 3) -- last row above the swooshes
+    return math.max(2, math.floor((2 + clearTo - rows) / 2) + 1)
+end
+
 -- A password box with a go button beside it, centred at row y. Returns the input and a message label.
 local function passwordRow(form, W, y, onGo)
     local w = math.min(24, W - 8)
@@ -185,7 +195,7 @@ local function showProfiles()
         local tileW = 13
         local perRow = math.max(1, math.min(#users, math.floor((W - 2) / tileW)))
         local rowsOfTiles = math.ceil(#users / perRow)
-        local tilesTop = math.max(2, math.floor(H * 0.42) - rowsOfTiles * 5 + 1)
+        local tilesTop = centredTop(H, rowsOfTiles * 5 + 2) -- tiles, then the password and message
         local pass, msg
 
         -- The tiles: avatar and name; the chosen one is highlighted.
@@ -274,7 +284,7 @@ function L.lock()
     local name = K.session.name
     K.log("INFO", name .. " locked the computer")
     show(function(form, W, H)
-        local top = math.max(2, math.floor(H * 0.42) - 4)
+        local top = centredTop(H, 8) -- tile, name, password, sign out
         backdrop(form, W, H, function(t)
             drawAvatar(t, math.floor((W - AVATAR_W) / 2) + 1, top, name, "b")
             local text = name .. "  \7  Locked"
