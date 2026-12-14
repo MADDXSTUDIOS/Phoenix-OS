@@ -868,14 +868,24 @@ function K.startSession(user)
     sys.wm.overlay = nil
     sys.desktop.start()
     sys.wm.invalidate()
-    if user.admin and K.getSetting("update.auto", true) then K.after(3, K.checkForUpdate) end
+    if user.admin then
+        K.after(3, K.checkForUpdate)
+        K.scheduleUpdateChecks(K.session)
+    end
 end
 
 -- Look for an update in the background and, if there is one, offer it in a notification.
+-- Runs 3 seconds after an administrator signs in, then every 10 minutes while they stay
+-- signed in, so a new version pushed mid-session still shows up. Each new build is only
+-- offered once per session (pressing Later means later, not in 10 minutes).
 -- Fails silently: no internet, GitHub down or http switched off just means no notification.
+local UPDATE_EVERY = 600
+
 function K.checkForUpdate()
     local s = K.session
     if not s or not s.admin then return end
+    if K.getSetting("update.auto", true) == false then return end
+    if sys.wm.overlay then return end -- locked: try again next time, so it isn't missed
     K.spawn({
         name = "Update check", system = true,
         fn = function()
@@ -883,6 +893,8 @@ function K.checkForUpdate()
             if not ok then return end
             local ok2, info = pcall(update.check)
             if not ok2 or not info or not info.available or K.session ~= s then return end
+            if s.offeredBuild == info.build then return end
+            s.offeredBuild = info.build
             sys.wm.notify({
                 title = "Update available",
                 text = "Phoenix OS " .. update.describe(info) .. " is ready to install.",
@@ -893,6 +905,15 @@ function K.checkForUpdate()
             })
         end,
     })
+end
+
+-- Keep checking every 10 minutes for as long as this session lasts.
+function K.scheduleUpdateChecks(s)
+    K.after(UPDATE_EVERY, function()
+        if K.session ~= s then return end
+        K.checkForUpdate()
+        K.scheduleUpdateChecks(s)
+    end)
 end
 
 function K.endSession()

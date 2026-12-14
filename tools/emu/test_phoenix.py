@@ -683,6 +683,15 @@ def main():
     e.click(p[0] + 2, p[1], settle=1)
     check("up to date" in text(e), "Settings says it's up to date after updating")
     shot(e, "23_update_settings")
+    # a new version is pushed while still signed in: it turns up within 10 minutes
+    with open(os.path.join(remote, "manifest.txt"), "w") as f:
+        f.write(manifest.replace("# build = new", "# build = newer"))
+    e.run(620)
+    check("Update available" in text(e), "an update pushed mid-session is offered at the next 10-minute check")
+    p = e.find(" Later ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    e.run(620)
+    check("Update available" not in text(e), "after Later, the same update isn't offered again every 10 minutes")
 
     # ---- big screen mode (102x38, the Workstation's size), pins, Add Program
     paste = os.path.join(tmp, "pastebin")
