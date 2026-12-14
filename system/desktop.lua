@@ -59,6 +59,38 @@ local function setPinned(id, on)
     sys.wm.dirty = true
 end
 
+-- Which programs have a desktop icon: the app's own choice (desktop = false keeps
+-- Settings, Shell and the like off), changed per user from right-click menus
+-- ("desktop.show" / "desktop.hide", app ids separated by commas).
+local onDesktop
+local function idList(key)
+    local out = {}
+    for id in tostring(sys.kernel.getSetting(key, "")):gmatch("[^,]+") do out[id] = true end
+    return out
+end
+
+local function setIdList(key, set)
+    local ids = {}
+    for id in pairs(set) do ids[#ids + 1] = id end
+    table.sort(ids)
+    sys.kernel.setSetting(key, table.concat(ids, ","))
+end
+
+local function onDesktopImpl(app)
+    if idList("desktop.hide")[app.id] then return false end
+    if idList("desktop.show")[app.id] then return true end
+    return app.desktop ~= false
+end
+
+onDesktop = onDesktopImpl
+
+local function setOnDesktop(id, on)
+    local show, hide = idList("desktop.show"), idList("desktop.hide")
+    show[id], hide[id] = on or nil, (not on) or nil
+    setIdList("desktop.show", show)
+    setIdList("desktop.hide", hide)
+end
+
 local function isRunning(id)
     for _, p in pairs(sys.kernel.procs) do
         if p.app == id and p.win then return true end
@@ -159,11 +191,16 @@ local function build()
     -- tile: label width, icon width/height, steps between tiles
     local lw, iw, ih, sx, sy = 8, 4, 2, 10, 4
     if isBig then lw, iw, ih, sx, sy = 11, 6, 3, 13, 5 end
-    local col, line = 0, 0
-    local function place(entry)
-        if 2 + line * sy + ih > D_ then col, line = col + 1, 0 end
+    -- The desktop is a grid of spots; icons go where the user dragged them (saved as
+    -- "desktop.layout" = { [key] = "col,line" }) and the rest fill the first free spots,
+    -- top to bottom, left to right.
+    local lines = math.max(1, math.floor((D_ - 2 - ih) / sy) + 1)
+    local cols = math.max(1, math.floor((W - 1 - lw) / sx) + 1)
+    D.grid = { lw = lw, ih = ih, sx = sx, sy = sy, cols = cols, lines = lines }
+    local entries = {}
+    local function place(entry) entries[#entries + 1] = entry end
+    local function drawAt(entry, col, line)
         local x, y = 2 + col * sx, 2 + line * sy
-        if x + lw - 1 > W then return end
         local icon = entry.icon
         local ix = x + math.floor((lw - #(icon[1][1])) / 2)
         for i = 1, #icon do
@@ -183,13 +220,12 @@ local function build()
         else
             put(y + ih, x, text, label:rep(lw), bg:rep(lw))
         end
-        entry.x, entry.y, entry.w, entry.h = x, y, lw, ih + 1
+        entry.x, entry.y, entry.w, entry.h, entry.col, entry.line = x, y, lw, ih + 1, col, line
         D.icons[#D.icons + 1] = entry
-        line = line + 1
     end
     local K = sys.kernel
     for _, app in ipairs(K.appOrder) do
-        if app.icon and app.desktop ~= false then
+        if app.icon and onDesktop(app) then
             -- a long name can give a shorter one for its desktop label (short = "Store")
             local label = (#app.name > lw and type(app.short) == "string") and app.short or app.name
             place({ key = "app:" .. app.id, name = label, icon = appIcon(app, isBig), app = app.id })
@@ -214,6 +250,42 @@ local function build()
                 place({ key = "lnk:" .. path, name = (link and link.name) or file:sub(1, -5), icon = icon, shortcut = path })
             end
         end
+    end
+    -- lay them out
+    local layout = K.getSetting("desktop.layout", {})
+    if type(layout) ~= "table" then layout = {} end
+    local taken, spot = {}, {}
+    local function free(c, l) return c >= 0 and c < cols and l >= 0 and l < lines and not taken[c .. "," .. l] end
+    -- the one being dragged goes under the pointer; its old spot is free
+    local moving = D.dragging and D.dragging.col and D.dragging.key
+    local order = {}
+    for _, e in ipairs(entries) do
+        if e.key == moving then table.insert(order, 1, e) else order[#order + 1] = e end
+    end
+    for _, e in ipairs(order) do
+        local c, l
+        if e.key == moving then
+            c, l = D.dragging.col, D.dragging.line
+        else
+            local saved = layout[e.key] or (D.dragging and D.dragging.snapshot and D.dragging.snapshot[e.key])
+            if type(saved) == "string" then c, l = saved:match("^(%d+),(%d+)$") c, l = tonumber(c), tonumber(l) end
+            -- sitting where the dragged icon is going: swap into the spot it came from
+            if moving and c == D.dragging.col and l == D.dragging.line and D.dragging.from then
+                c, l = D.dragging.from:match("^(%d+),(%d+)$")
+                c, l = tonumber(c), tonumber(l)
+            end
+        end
+        if c and free(c, l) then spot[e] = { c, l }; taken[c .. "," .. l] = true end
+    end
+    for _, e in ipairs(entries) do
+        if not spot[e] then
+            for c = 0, cols - 1 do
+                for l = 0, lines - 1 do
+                    if not spot[e] and free(c, l) then spot[e] = { c, l }; taken[c .. "," .. l] = true end
+                end
+            end
+        end
+        if spot[e] then drawAt(e, spot[e][1], spot[e][2]) end
     end
 end
 
@@ -463,6 +535,13 @@ local function appMenu(x, y, id)
         { text = "Open", action = function() K.launchApp(id) end },
         { text = pinned and "Unpin from taskbar" or "Pin to taskbar", action = function() setPinned(id, not pinned) end },
     }
+    if app and app.icon then
+        local shown = onDesktop(app)
+        items[#items + 1] = { text = shown and "Remove from desktop" or "Add to desktop", action = function()
+            setOnDesktop(id, not shown)
+            D.refresh()
+        end }
+    end
     -- programs added with Add Program can be removed from here too (administrators only)
     if app and app.dir and app.dir:sub(1, 5) == "/opt/" and K.session and K.session.admin then
         items[#items + 1] = { text = "Uninstall", action = function()
@@ -716,6 +795,52 @@ local function openIcon(icon)
     end
 end
 
+------------------------------------------------------------------ dragging icons
+-- Press on an icon and drag: it follows the pointer from spot to spot on the grid,
+-- and stays where it's let go (swapping with any icon already there). Saved per user.
+local pressed -- { entry, x, y } from the last click on an icon
+
+local function spotAt(x, y)
+    local g = D.grid
+    if not g then return nil end
+    local col = math.floor((x - 2 + g.sx / 2 - g.lw / 2) / g.sx + 0.5)
+    local line = math.floor((y - 2) / g.sy)
+    col = math.max(0, math.min(g.cols - 1, col))
+    line = math.max(0, math.min(g.lines - 1, line))
+    return col, line
+end
+
+function D.drag(x, y)
+    if not pressed then return end
+    if not D.dragging then
+        if math.abs(x - pressed.x) + math.abs(y - pressed.y) < 2 then return end -- a wobble, not a drag
+        D.dragging = { key = pressed.entry.key, from = pressed.entry.col .. "," .. pressed.entry.line, snapshot = {} }
+        -- everything else stays put while this one moves
+        for _, icon in ipairs(D.icons) do D.dragging.snapshot[icon.key] = icon.col .. "," .. icon.line end
+    end
+    local col, line = spotAt(x, y)
+    if col and (col ~= D.dragging.col or line ~= D.dragging.line) then
+        D.dragging.col, D.dragging.line = col, line
+        D.selected = pressed.entry.key
+        build()
+        sys.wm.dirty = true
+        sys.wm.invalidate()
+    end
+end
+
+function D.release()
+    local d = D.dragging
+    pressed, D.dragging = nil, nil
+    if not d or not d.col then return end
+    local K = sys.kernel
+    -- save where everything is now, so nothing else shuffles round it
+    local layout = {}
+    for _, icon in ipairs(D.icons) do layout[icon.key] = icon.col .. "," .. icon.line end
+    layout[d.key] = d.col .. "," .. d.line
+    K.setSetting("desktop.layout", layout)
+    lastIconClick = nil
+end
+
 function D.click(button, x, y)
     local hit
     for _, icon in ipairs(D.icons) do
@@ -747,6 +872,7 @@ function D.click(button, x, y)
         end
         return
     end
+    pressed = hit and { entry = hit, x = x, y = y } or nil
     local now = os.epoch("utc")
     if hit and lastIconClick and lastIconClick.key == hit.key and now - lastIconClick.at < 500 then
         lastIconClick = nil

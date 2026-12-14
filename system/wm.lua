@@ -318,6 +318,8 @@ local function part(win, x, y)
     return "content"
 end
 
+local deskMouse = false -- the mouse went down on the desktop (for dragging icons)
+
 local function toProc(win, name, a, x, y)
     local cx, cy = content(win)
     sys.kernel.resume(win.proc, name, a, x - cx + 1, y - cy + 1)
@@ -337,12 +339,15 @@ local function mouse(name, a, x, y)
             end
         elseif mouseTarget then
             toProc(mouseTarget, name, a, x, y)
+        elseif deskMouse then
+            sys.desktop.drag(x, y) -- moving a desktop icon
         end
         return
     elseif name == "mouse_up" then
         if drag then drag = nil
-        elseif mouseTarget then toProc(mouseTarget, name, a, x, y) end
-        mouseTarget = nil
+        elseif mouseTarget then toProc(mouseTarget, name, a, x, y)
+        elseif deskMouse then sys.desktop.release(x, y) end
+        mouseTarget, deskMouse = nil, false
         return
     elseif name == "mouse_scroll" then
         local win = not WM.popup and y <= D and windowAt(x, y)
@@ -351,7 +356,7 @@ local function mouse(name, a, x, y)
     end
 
     -- mouse_click
-    drag, mouseTarget = nil, nil
+    drag, mouseTarget, deskMouse = nil, nil, false
     local toast = WM.toast
     if toast then
         local tx, ty = W - toast.w, D - toast.h + 1
@@ -382,6 +387,7 @@ local function mouse(name, a, x, y)
     local win = windowAt(x, y)
     if not win then
         if WM.active then WM.active = nil end
+        deskMouse = a == 1
         sys.desktop.click(a, x, y)
         return
     end

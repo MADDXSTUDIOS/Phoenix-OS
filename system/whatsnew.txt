@@ -1,5 +1,10 @@
-# id = 0.2.1
-Phoenix OS 0.2.1
+# id = 0.2.2
+Phoenix OS 0.2.2
+- Tidier desktop: just Files, Ember Store, the Recycle Bin and anything you install.
+- Drag desktop icons wherever you like. Drop one on another to swap them.
+- Right-click any program in the Start menu to add it to the desktop (or remove it).
+
+Also in 0.2.1:
 - New sign-in screen: tap your account's tile and type your password. Settings > Users can switch to a username box instead.
 - Guest account: switch it on in Settings > Users. No password, and everything is wiped when the guest signs out.
 - This window: after each update, you'll see what's new once.
