@@ -66,10 +66,12 @@ if config.recovery then
     while true do
         local ev, a, _, y = os.pullEventRaw()
         if ev == "timer" and a == timer then break end
-        if (ev == "key" and a == keys.f8) or (TOUCH and ev == "mouse_click" and y >= h - 1) then
+        if (ev == "key" and a == keys.f8) or (TOUCH and ev == "mouse_click" and y == h) then
             resetScreen()
             print("Phoenix OS recovery: you are in CraftOS.")
             print("Type 'reboot' to start Phoenix OS again.")
+            -- no keyboard on a touch screen otherwise: bring it up
+            if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
             return
         end
     end
@@ -142,6 +144,7 @@ while true do
     if config.recovery and ((ev == "key" and a == keys.c) or (tapped and x >= 12 and x <= 20)) then
         term.clear()
         term.setCursorPos(1, 1)
+        if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
         return
     end
 end
