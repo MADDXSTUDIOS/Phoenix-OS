@@ -1,7 +1,23 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.1.2-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.2.0-dev**.
+
+## What's in it
+
+- **Desktop:** icons, right-click menus, wallpapers (or a plain colour), a taskbar with
+  pinned programs, network and sound icons, and a volume slider for every program's sound.
+- **Big screen mode** for screens bigger than a standard computer (the Workstation's
+  102x38): taller taskbar, bigger icons, roomier windows. Settings > Personalise.
+- **Files** with cut/copy/paste, rename, shortcuts and a Recycle Bin.
+- **Editor** and **Text Viewer**, **Shell**, **Tasks**, **Settings**, user accounts.
+- **Ember Store** for installing apps (the list lives in
+  [EmberStorePhoenixOS](https://github.com/MADDXSTUDIOS/EmberStorePhoenixOS)), and
+  **Add Program** for anything on Pastebin or a link.
+- **Updates** from GitHub, from Settings or the Shell.
+
+Development builds (version ending in `-dev`) also have branch switching and touch-screen
+help for testing in the CraftOS-PC phone app; release builds leave those out.
 
 ## Install
 
@@ -31,7 +47,7 @@ up to date. Until the first release, `main` has nothing to update from, so stay 
 
 - `main` holds releases only. Until the first one it's a placeholder (README plus an installer
   that shows "under development"); normal computers will update from here once it's released.
-- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `0.1.2-dev`.
+- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `0.2.0-dev`.
   Install a test computer from it with the `install.lua dev` command above.
 - Builds handed to other people to test get `-alpha.1`, `-alpha.2` (rough, things missing),
   then `-beta.1`... (feature-complete, bug fixing).

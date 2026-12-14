@@ -332,6 +332,61 @@ function K.makeEnv(p, dir)
         env.settings.load = function(path) return realG.settings.load(path or userSettings) end
     end
 
+    -- System volume: every sound a program plays on a speaker attached to this
+    -- computer has its volume multiplied by the user's system volume (0 when
+    -- muted). Programs keep their own volume controls; this sits on top.
+    if env.peripheral and realG.peripheral then
+        local rp = realG.peripheral
+        local VOLUME_ARG = { playNote = 2, playSound = 2, playAudio = 2 }
+        local function isSpeaker(name)
+            if rp.hasType then return rp.hasType(name, "speaker") == true end
+            return rp.getType(name) == "speaker"
+        end
+        local function adjust(method, args)
+            local i = VOLUME_ARG[method]
+            local master = K.masterVolume()
+            if not i or master >= 1 then return args end
+            local v = tonumber(args[i]) or 1
+            args[i] = math.max(0, math.min(3, v * master))
+            if args.n < i then args.n = i end
+            return args
+        end
+        local function wrapSpeaker(name, w)
+            if type(w) ~= "table" or not isSpeaker(name) then return w end
+            local out = {}
+            for k, f in pairs(w) do out[k] = f end
+            for method in pairs(VOLUME_ARG) do
+                local f = w[method]
+                if type(f) == "function" then
+                    out[method] = function(...)
+                        local a = adjust(method, table.pack(...))
+                        return f(table.unpack(a, 1, a.n))
+                    end
+                end
+            end
+            return setmetatable(out, getmetatable(w)) -- keeps peripheral.getName working
+        end
+        env.peripheral.wrap = function(name) return wrapSpeaker(name, rp.wrap(name)) end
+        env.peripheral.find = function(ty, filter)
+            local found = {}
+            for _, name in ipairs(rp.getNames()) do
+                local match = rp.hasType and rp.hasType(name, ty) or rp.getType(name) == ty
+                if match then
+                    local w = env.peripheral.wrap(name)
+                    if filter == nil or filter(name, w) then found[#found + 1] = w end
+                end
+            end
+            return table.unpack(found)
+        end
+        env.peripheral.call = function(name, method, ...)
+            if VOLUME_ARG[method] and isSpeaker(name) then
+                local a = adjust(method, table.pack(...))
+                return rp.call(name, method, table.unpack(a, 1, a.n))
+            end
+            return rp.call(name, method, ...)
+        end
+    end
+
     -- os.run and os.loadAPI normally reach for the shared globals; these stay inside the sandbox.
     env.os.run = function(tEnv, path, ...)
         if type(tEnv) ~= "table" or type(path) ~= "string" then error("bad argument to os.run", 2) end
@@ -625,6 +680,13 @@ function K.getSetting(key, default)
     local v = s and s.settings[key]
     if v == nil then return default end
     return v
+end
+
+-- The system volume as a multiplier: 0 (muted) to 1 (full).
+function K.masterVolume()
+    if K.getSetting("sound.muted", false) then return 0 end
+    local v = tonumber(K.getSetting("sound.volume", 100)) or 100
+    return math.max(0, math.min(100, v)) / 100
 end
 
 function K.setSetting(key, value)

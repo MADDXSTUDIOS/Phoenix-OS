@@ -355,12 +355,23 @@ return function(py, cfg)
     function osn.date(fmt, t) return host_os.date(fmt or "%c", t or math.floor(now())) end
 
     ------------------------------------------------------------ peripherals / redstone
+    -- No peripherals, except an optional pretend speaker (cfg.speaker = side) that
+    -- records what it's asked to play in E.sounds, so tests can check volumes.
     local pern = {}
-    function pern.isPresent() return false end
-    function pern.getType() return nil end
-    function pern.hasType() return nil end
-    function pern.getMethods() return nil end
-    function pern.call() error("No peripheral attached", 2) end
+    local spk = cfg.speaker
+    E.sounds = {}
+    function pern.isPresent(s) return spk ~= nil and s == spk end
+    function pern.getType(s) if spk and s == spk then return "speaker" end return nil end
+    function pern.hasType(s, ty) if spk and s == spk then return ty == "speaker" end return nil end
+    function pern.getMethods(s) if spk and s == spk then return { "playNote", "playSound", "playAudio", "stop" } end return nil end
+    function pern.call(s, method, ...)
+        if spk and s == spk then
+            local args = table.pack(...)
+            E.sounds[#E.sounds + 1] = { method = method, volume = args[2] }
+            return true
+        end
+        error("No peripheral attached", 2)
+    end
     local sides = { "bottom", "top", "back", "front", "right", "left" }
     local rsn = {}
     function rsn.getSides() return { table.unpack(sides) } end

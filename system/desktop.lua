@@ -398,7 +398,9 @@ function D.taskbar(rowsN)
     plain((" "):rep(gap), text:rep(gap), bar:rep(gap))
     for _, item in ipairs(D.tray) do
         item.x = width + 2
-        plain(" " .. item.char, text .. hexOf(item.on and theme.taskbarText or colors.lightGray), bar:rep(2))
+        local colour = item.on and theme.taskbarText or colors.lightGray
+        if item.id == "sound" and K.getSetting("sound.muted", false) then colour = colors.red end
+        plain(" " .. item.char, text .. hexOf(colour), bar:rep(2))
     end
     D.clockX = width + 1
     plain(clock, text:rep(#clock), bar:rep(#clock))
@@ -482,6 +484,69 @@ local function appMenu(x, y, id)
     popupMenu(x, y, items)
 end
 
+
+------------------------------------------------------------------ volume
+-- Tapping the sound icon: a small panel with the system volume and mute.
+local function volumePanel(item, iconX)
+    local WM, K = sys.wm, sys.kernel
+    local W = WM.size()
+    local D_ = WM.desk()
+    local w, h = 26, 6
+    local x = math.max(1, math.min(iconX - w + 4, W - w + 1))
+    local white, black, grey = hexOf(theme.menu), hexOf(theme.menuText), hexOf(colors.lightGray)
+    local barX, barW = 4, w - 11 -- the slider, between the - and + buttons
+    local function level() return math.max(0, math.min(100, tonumber(K.getSetting("sound.volume", 100)) or 100)) end
+    local function set(v)
+        v = math.max(0, math.min(100, math.floor(v / 5 + 0.5) * 5))
+        K.setSetting("sound.volume", v)
+        if v > 0 and K.getSetting("sound.muted", false) then K.setSetting("sound.muted", false) end
+        WM.dirty = true
+    end
+    local function line(text, fg, bg)
+        text = text .. (" "):rep(w - #text)
+        return text:sub(1, w), (fg or black):rep(w), (bg or white):rep(w)
+    end
+    WM.popup = {
+        x = x, y = D_ - h + 1, w = w, h = h, close = closeMenu,
+        row = function(i)
+            local muted = K.getSetting("sound.muted", false)
+            if i == 1 then
+                local pct = muted and "Muted " or (level() .. "% ")
+                local t = " Volume" .. (" "):rep(w - 7 - #pct) .. pct
+                return t, ("0"):rep(w), hexOf(theme.select):rep(w)
+            elseif i == 3 then
+                local filled = math.floor(level() / 100 * barW + 0.5)
+                local fill = muted and grey or hexOf(theme.start)
+                local t = "  -" .. (" "):rep(barW) .. "+" .. (" "):rep(w - barW - 4)
+                local f = black:rep(w)
+                local b = white:rep(3) .. fill:rep(filled) .. hexOf(colors.gray):rep(barW - filled) .. white:rep(w - 3 - barW)
+                return t, f, b
+            elseif i == 5 then
+                return line(" [" .. (muted and "x" or " ") .. "] Mute")
+            elseif i == 6 then
+                local where = #item.speakers > 0 and ("Speaker: " .. table.concat(item.speakers, ", ")) or "No speaker attached"
+                return line(" " .. where, grey)
+            end
+            return line("")
+        end,
+        click = function(_, cx, cy)
+            if cy == 3 then
+                if cx <= barX - 1 then set(level() - 10)
+                elseif cx >= barX + barW then set(level() + 10)
+                else set((cx - barX) / math.max(1, barW - 1) * 100) end
+            elseif cy == 5 then
+                K.setSetting("sound.muted", not K.getSetting("sound.muted", false))
+            end
+            WM.dirty = true
+        end,
+        key = function(k)
+            if k == keys.left or k == keys.down then set(level() - 5)
+            elseif k == keys.right or k == keys.up then set(level() + 5)
+            elseif k ~= keys.leftCtrl then closeMenu() end
+        end,
+    }
+    WM.dirty = true
+end
 
 local function openMenu()
     local K = sys.kernel
@@ -632,7 +697,10 @@ function D.taskbarClick(button, x)
         end
     end
     for _, item in ipairs(D.tray) do
-        if item.x and (x == item.x or x == item.x - 1) then trayDetails(item) return end
+        if item.x and (x == item.x or x == item.x - 1) then
+            if item.id == "sound" then volumePanel(item, item.x) else trayDetails(item) end
+            return
+        end
     end
     if D.clockX and x >= D.clockX then clockDetails() end
 end

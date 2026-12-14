@@ -485,6 +485,29 @@ def main():
     e.click(clock_x, e.h, settle=0.3)
     check("Date and time" in text(e) and "In game: Day" in text(e), "clicking the clock shows the date")
     shot(e, "22_clock")
+    # volume: the sound icon opens a slider and mute
+    p = e.find("Date and time")
+    e.click(e.screen()[p[1] - 1].rfind("#") + 1, p[1], settle=0.3)  # close the date box
+    bar = e.screen()[e.h - 1]
+    sound_x = bar.rfind("#")  # the sound icon is the last one before the clock
+    e.click(sound_x + 1, e.h, settle=0.3)
+    check("Volume" in text(e) and "100%" in text(e) and "Mute" in text(e), "the sound icon opens the volume panel")
+    check("No speaker attached" in text(e), "and says there's no speaker")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if "  -" in r and "+" in r)
+    x = rows[y].find("  -")
+    e.click(x + 3, y + 1, settle=0.2)  # the - button
+    e.click(x + 3, y + 1, settle=0.2)
+    check("80%" in text(e), "the - button turns it down in steps of 10")
+    shot(e, "22b_volume")
+    y5 = next(i for i, r in enumerate(e.screen()) if "] Mute" in r)
+    e.click(x + 3, y5 + 1, settle=0.2)
+    check("Muted" in text(e), "Mute mutes")
+    cfg = open(os.path.join(root, "usr", "aaron", ".config", "phoenix.cfg")).read()
+    check("sound.volume" in cfg and "80" in cfg and "sound.muted" in cfg, "volume and mute are saved for the user")
+    e.click(x + 3, y5 + 1, settle=0.2)  # unmute again
+    e.click(30, 5, settle=0.2)  # click away to close it
+    check("Volume" not in text(e), "clicking elsewhere closes the panel")
     e = main_e
 
     # ---- lock and unlock (programs stay open)
@@ -730,6 +753,46 @@ def main():
     check('"sunset"' in open(os.path.join(big, "usr", "aaron", ".config", "phoenix.cfg")).read(), "the arrow picks the next wallpaper")
     check("Sunset" in text(e), "and shows its name")
     shot(e, "27_wallpaper")
+
+    # ---- system volume scales what programs play on a speaker
+    loud = os.path.join(tmp, "loud")
+    install(loud)
+    e = Emu(LUA, loud, speaker="left")
+    e.boot()
+    e.run(3)
+    e.type("Aaron"); e.key("enter"); e.type("hunter2"); e.key("enter"); e.type("hunter2")
+    e.key("enter", settle=1.5)
+    check(e.screen()[e.h - 1].count("#") >= 2, "a speaker lights up the sound icon")
+    os.makedirs(os.path.join(loud, "usr", "aaron", ".config"), exist_ok=True)
+    with open(os.path.join(loud, "usr", "aaron", ".config", "phoenix.cfg"), "w") as f:
+        f.write('{ ["sound.volume"] = 50 }')
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(1)
+    with open(os.path.join(loud, "usr", "aaron", "documents", "beep.lua"), "w") as f:
+        f.write('local s = peripheral.find("speaker")\n'
+                's.playNote("harp", 2, 12)\n'
+                'peripheral.call("left", "playSound", "minecraft:block.note_block.bell")\n'
+                'peripheral.wrap("left").playAudio({ 0, 0, 0 }, 3)\n'
+                'print("played")\n')
+    menu(e, "Shell")
+    e.type("documents/beep.lua")
+    e.key("enter", settle=0.8)
+    vols = [(snd["method"], snd["volume"]) for snd in e.E.sounds.values()]
+    check(("playNote", 1.0) in vols, "a note at volume 2 plays at 1 with the system on 50%")
+    check(("playSound", 0.5) in vols, "a sound with no volume given plays at half")
+    check(("playAudio", 1.5) in vols, "music at volume 3 plays at 1.5")
+    with open(os.path.join(loud, "usr", "aaron", ".config", "phoenix.cfg"), "w") as f:
+        f.write('{ ["sound.volume"] = 50, ["sound.muted"] = true }')
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(1)
+    before = len(e.E.sounds)
+    menu(e, "Shell")
+    e.type("documents/beep.lua")
+    e.key("enter", settle=0.8)
+    after = [snd["volume"] for i, snd in e.E.sounds.items() if i > before]
+    check(after and all(v == 0 for v in after), "muted: everything plays at 0")
 
     # ---- Ember Store: browse, install, update, remove (downloads served from a folder)
     web = os.path.join(tmp, "web")
