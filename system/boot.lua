@@ -1,5 +1,9 @@
 -- Phoenix OS boot: check the computer, load the system and start the kernel.
 local VERSION = "0.1.2-dev"
+-- Development builds (version ending in -dev) get extras that release builds leave out:
+-- switching update branch, and touch-screen help for testing in the CraftOS-PC phone app.
+local DEV = VERSION:find("%-dev$") ~= nil
+local TOUCH = DEV and mobile ~= nil
 local EDITION = "Standard"
 local MIN_W, MIN_H = 51, 19
 
@@ -57,12 +61,12 @@ centre(math.floor(h / 2) - 1, "P H O E N I X   O S", colors.orange)
 centre(math.floor(h / 2) + 1, "Starting...", colors.lightGray)
 if config.recovery then
     -- F8, or a tap on the screen for touch screens with no keyboard (a bit longer to tap on those)
-    centre(h, mobile and "Tap here for recovery" or "Press F8 for recovery", colors.gray)
-    local timer = os.startTimer(mobile and 2 or 0.8)
+    centre(h, TOUCH and "Tap here for recovery" or "Press F8 for recovery", colors.gray)
+    local timer = os.startTimer(TOUCH and 2 or 0.8)
     while true do
         local ev, a, _, y = os.pullEventRaw()
         if ev == "timer" and a == timer then break end
-        if (ev == "key" and a == keys.f8) or (ev == "mouse_click" and y >= h - 1) then
+        if (ev == "key" and a == keys.f8) or (TOUCH and ev == "mouse_click" and y >= h - 1) then
             resetScreen()
             print("Phoenix OS recovery: you are in CraftOS.")
             print("Type 'reboot' to start Phoenix OS again.")
@@ -71,7 +75,7 @@ if config.recovery then
     end
 end
 
-local sys = { version = VERSION, edition = EDITION, native = native, config = config }
+local sys = { version = VERSION, edition = EDITION, native = native, config = config, dev = DEV, touch = TOUCH }
 local kenv = setmetatable({ sys = sys }, { __index = _G })
 
 local function module(path)
@@ -113,20 +117,24 @@ print()
 term.setTextColour(colors.lightGray)
 print("Saved to /etc/crash.log")
 print("R = restart" .. (config.recovery and "    C = CraftOS" or ""))
--- the same as buttons, for touch screens
-print()
-local _, by = term.getCursorPos()
-term.setBackgroundColour(colors.orange)
-term.setTextColour(colors.white)
-term.write(" Restart ")
-term.setBackgroundColour(colors.black)
-term.write("  ")
-if config.recovery then
-    term.setBackgroundColour(colors.gray)
-    term.write(" CraftOS ")
+-- the same as buttons, for touch screens (development builds)
+local by = -1
+if TOUCH then
+    print()
+    local _
+    _, by = term.getCursorPos()
+    term.setBackgroundColour(colors.orange)
+    term.setTextColour(colors.white)
+    term.write(" Restart ")
+    term.setBackgroundColour(colors.black)
+    term.write("  ")
+    if config.recovery then
+        term.setBackgroundColour(colors.gray)
+        term.write(" CraftOS ")
+    end
+    term.setBackgroundColour(colors.black)
+    term.setTextColour(colors.white)
 end
-term.setBackgroundColour(colors.black)
-term.setTextColour(colors.white)
 while true do
     local ev, a, x, y = os.pullEventRaw()
     local tapped = ev == "mouse_click" and y == by

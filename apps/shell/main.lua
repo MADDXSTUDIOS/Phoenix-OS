@@ -24,7 +24,7 @@ function builtins.help()
     print(" kill <pid>      stop a program")
     print(" whoami, ver     who you are, system version")
     print(" update          check for and install updates")
-    print(" update branch <name>  update from another branch")
+    if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
     print(" uninstall <name>  remove a program")
     print(" lock, logoff, reboot, shutdown")
@@ -65,7 +65,7 @@ end
 
 function builtins.update(a, b)
     local update = require("update")
-    if a == "branch" then
+    if a == "branch" and phoenix.dev then
         if not b then print("Updating from: " .. update.getBranch()) return end
         if not admin then printError("Administrator rights needed") return end
         local ok, err = update.setBranch(b)

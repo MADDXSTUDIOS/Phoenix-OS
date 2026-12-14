@@ -47,12 +47,21 @@ end
 
 -- Which branch to update from. "main" is the normal one; another branch (say "dev")
 -- gets you work in progress.
+-- Only development builds can follow another branch; releases always use main.
+-- (Programs see this as phoenix.dev; the system's own update check as sys.dev.)
+local function isDev()
+    if phoenix then return phoenix.dev == true end
+    return sys ~= nil and sys.dev == true
+end
+
 function U.getBranch()
+    if not isDev() then return "main" end
     local cfg = textutils.unserialize(readFile(CONFIG) or "") or {}
     return type(cfg.branch) == "string" and cfg.branch or "main"
 end
 
 function U.setBranch(branch)
+    if not isDev() then return false, "Only development builds can change branch" end
     if type(branch) ~= "string" or not branch:match("^[%w._/-]+$") then return false, "Bad branch name" end
     local f, err = fs.open(CONFIG, "w")
     if not f then return false, err end

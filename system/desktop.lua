@@ -247,7 +247,7 @@ local function scanTray()
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
     -- On CraftOS-PC for phones and tablets: a button to bring up the on-screen keyboard.
-    if mobile and mobile.openKeyboard then
+    if sys.touch and mobile.openKeyboard then
         table.insert(D.tray, 1, { id = "keyboard", char = "\127", on = true })
     end
 end

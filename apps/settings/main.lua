@@ -5,7 +5,7 @@ local user, admin = phoenix.user()
 local form = ui.form(t)
 local pages = { "System", "Personalise", "Users", "Updates" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
-if periphemu then pages[#pages + 1] = "Devices" end
+if periphemu and phoenix.dev then pages[#pages + 1] = "Devices" end
 local page = 1
 local startWith = ... -- "update": opened from the update notification
 if startWith == "update" then page = 4 end
@@ -256,8 +256,10 @@ build[4] = function(x, w, h)
     local mine = update.installed()
     form:add(ui.label({ x = x, y = 4, text = "Installed", fg = colors.gray }))
     form:add(ui.label({ x = x + 10, y = 4, w = w - 10, text = update.describe(mine) }))
-    form:add(ui.label({ x = x, y = 5, text = "Branch", fg = colors.gray }))
-    form:add(ui.label({ x = x + 10, y = 5, w = w - 10, text = update.getBranch() }))
+    if phoenix.dev then -- development builds can follow another branch
+        form:add(ui.label({ x = x, y = 5, text = "Branch", fg = colors.gray }))
+        form:add(ui.label({ x = x + 10, y = 5, w = w - 10, text = update.getBranch() }))
+    end
     status = form:add(ui.label({ x = x, y = 7, w = w, text = upStatus or "", fg = colors.blue }))
     local detail = form:add(ui.label({ x = x, y = 8, w = w, text = "", fg = colors.gray }))
     if found and found.available then
@@ -275,7 +277,7 @@ build[4] = function(x, w, h)
     form:add(ui.button({ x = x, y = h - 1, text = "Check", onClick = doCheck }))
     form:add(ui.button({ x = x + 8, y = h - 1, text = "Update", bg = colors.blue, fg = colors.white,
         disabled = not (found and found.available), onClick = doInstall }))
-    form:add(ui.button({ x = x + 17, y = h - 1, text = "Branch", onClick = function()
+    if phoenix.dev then form:add(ui.button({ x = x + 17, y = h - 1, text = "Branch", onClick = function()
         local b = ui.prompt(t, "Update branch", "Branch to update from (normally main):", update.getBranch())
         if b and b:match("%S") then
             local ok, err = update.setBranch(b:gsub("%s", ""))
@@ -283,7 +285,7 @@ build[4] = function(x, w, h)
             found, upStatus = nil, nil
             rebuild()
         end
-    end }))
+    end })) end
 end
 
 rebuild = function()

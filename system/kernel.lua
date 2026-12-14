@@ -644,7 +644,7 @@ function K.hostname()
 end
 
 function K.makeApi(p)
-    local A = { version = sys.version, edition = sys.edition }
+    local A = { version = sys.version, edition = sys.edition, dev = sys.dev == true }
     local function isAdmin() return p.admin or p.system end
 
     function A.user() return p.user, p.admin end
