@@ -245,6 +245,44 @@ pictures.logo = function(x, y, w, h)
     return "b"
 end
 
+-- The sign-in screen: the Phoenix OS wallpaper with the logo moved to the bottom,
+-- under the swooshes, leaving the middle clear for the user tiles. Not offered as a
+-- desktop wallpaper. Small screens get a mini emblem so it fits.
+local MINI_EMBLEM = { ".11111111.", "1111001111", "1110000111", "1100000011", "1100110011", ".11111111." }
+pictures.signin = function(x, y, w, h)
+    local mini = h < 90
+    local es = 1
+    local emblem = mini and MINI_EMBLEM or EMBLEM
+    local ew, eh = #emblem[1] * es, #emblem * es
+    local ts = 1
+    local textW, textH = #NAME * 5 * ts - ts, 5 * ts
+    local gap = mini and 3 or 4
+    -- line everything up with the character cells (2 pixels wide, 3 tall) so the
+    -- small lettering isn't smeared across two characters
+    local left = floor((w - (ew + gap + textW)) / 4) * 2
+    local top = floor((h - eh - (mini and 5 or 8)) / 3) * 3
+    local ex, ey = floor((x - left) / es), floor((y - top) / es)
+    if ex >= 0 and ex < #emblem[1] and ey >= 0 and ey < #emblem then
+        local c = emblem[ey + 1]:sub(ex + 1, ex + 1)
+        if c ~= "." then return c end
+    end
+    local tx, ty = left + ew + gap, top + floor((eh - textH) / 2)
+    tx = tx + tx % 2
+    if y >= ty and y < ty + textH and x >= tx and x < tx + textW then
+        local col = floor((x - tx) / ts)
+        local n = floor(col / 5) + 1
+        local glyph = FONT[NAME:sub(n, n)]
+        local gx, gy = col % 5, floor((y - ty) / ts)
+        if glyph and gx < 4 and glyph[gy + 1]:sub(gx + 1, gx + 1) == "1" then return n > 8 and "1" or "0" end
+    end
+    local u = x / w
+    local c1 = top - h * (0.10 - 0.05 * sin(u * 2.6 + 0.4))
+    local c2 = top - h * (0.05 - 0.04 * sin(u * 2.2 + 0.9))
+    if abs(y - c1) < 0.8 then return "3" end
+    if abs(y - c2) < 0.8 then return "9" end
+    return "b"
+end
+
 WP.list = {
     { id = "solid", name = "Solid colour" },
     { id = "logo", name = "Phoenix OS" },
@@ -276,7 +314,7 @@ end
 local cache = {}
 function WP.render(id, W, H)
     local key = id .. ":" .. W .. "x" .. H
-    if cache.key == key then return cache.rows, cache.base end
+    if cache[key] then return cache[key].rows, cache[key].base end
     local pic = pictures[id]
     if not pic then return nil end
     loadPalette()
@@ -312,7 +350,11 @@ function WP.render(id, W, H)
         rows[cy] = { table.concat(t), table.concat(f), table.concat(b) }
         base[cy] = bs
     end
-    cache = { key = key, rows = rows, base = base }
+    -- keep the sign-in screen's picture and the desktop's; drop anything older
+    local keep = {}
+    for k, v in pairs(cache) do if k:match("^signin:") then keep[k] = v end end
+    keep[key] = { rows = rows, base = base }
+    cache = keep
     return rows, base
 end
 

@@ -100,9 +100,16 @@ def menu(e, item):
 
 
 def sign_in(e, name, password):
-    check("Sign in" in text(e), "sign-in screen is showing")
-    e.type(name)
-    e.key("enter")
+    """Sign in from either style of sign-in screen: tap the user's tile, or type the name."""
+    t = text(e)
+    if "Username" in t:
+        e.type(name)
+        e.key("enter")
+    else:
+        check("Restart" in t and name in t, "sign-in screen shows " + name)
+        rows = e.screen()
+        y = next(i for i, r in enumerate(rows) if (" " + name + " ") in (" " + r + " ") and i < e.h - 2)
+        e.click(rows[y].find(name) + 1, y + 1, settle=0.3)
     e.type(password)
     e.key("enter", settle=0.5)
 
@@ -512,30 +519,21 @@ def main():
 
     # ---- lock and unlock (programs stay open)
     menu(e, "Lock")
-    check("Locked" in text(e) and "Unlock" in text(e), "Lock shows the lock screen")
+    check("Locked" in text(e) and "aaron" in text(e) and "Sign out" in text(e), "Lock shows the lock screen with the user's tile")
     shot(e, "15_locked")
     e.type("wrong")
     e.key("enter", settle=0.5)
-    check("Wrong password" in text(e), "wrong password is refused")
+    check("password isn't right" in text(e), "wrong password is refused")
     e.type("hunter2")
     e.key("enter", settle=0.5)
     check(desktop(e) and "Sett" in e.screen()[e.h - 1], "unlocking returns to the desktop with windows intact")
 
     # ---- sign out, sign in as the standard user
     menu(e, "Sign out")
-    check("Sign in" in text(e), "Sign out returns to the sign-in screen")
+    check("aaron" in text(e) and "olivia" in text(e) and "Choose your account" in text(e), "Sign out shows everyone's tiles")
     shot(e, "16_sign_in")
-    e.type("olivia")
-    e.key("enter")
-    e.type("bad")
-    e.key("enter", settle=0.5)
-    check("Wrong username or password" in text(e), "bad sign-in is refused")
-    e.key("tab")  # focus is on password; go round to username via the buttons
-    e.key("tab")
-    e.key("tab")
-    e.key("tab")
-    for _ in range(10):
-        e.key("backspace", settle=0.01)
+    sign_in(e, "olivia", "bad")
+    check("password isn't right" in text(e), "bad sign-in is refused")
     sign_in(e, "olivia", "pw123")
     check(desktop(e), "standard user reaches the desktop")
     e.click(3, e.h)
@@ -575,7 +573,7 @@ def main():
     boots = e.E.boots or 0
     menu(e, "Restart")
     e.run(3)
-    check((e.E.boots or 0) == boots + 1 and "Sign in" in text(e), "Restart reboots to the sign-in screen")
+    check((e.E.boots or 0) == boots + 1 and "Restart" in text(e) and "Shut down" in text(e), "Restart reboots to the sign-in screen")
     sign_in(e, "aaron", "hunter2")
     check(desktop(e), "administrator signs in after reboot")
     shot(e, "18_after_reboot")
@@ -669,7 +667,7 @@ def main():
     check("Updated. Restarting" in text(e), "update downloads and installs")
     boots = e.E.boots or 0
     e.run(4)
-    check((e.E.boots or 0) == boots + 1 and "Sign in" in text(e), "and restarts")
+    check((e.E.boots or 0) == boots + 1 and "Shut down" in text(e) and not desktop(e), "and restarts")
     check(os.path.isfile(os.path.join(blank, "apps", "hello", "main.lua")), "new files arrive")
     check(not os.path.exists(os.path.join(blank, "apps", "old", "main.lua")), "files dropped from the OS are removed")
     check("# build = new" in open(os.path.join(blank, "system", "manifest.txt")).read(), "installed build is recorded")
@@ -871,6 +869,19 @@ def main():
     y = next(i for i, r in enumerate(rows) if "Cancel" in r)
     e.click(rows[y].find("Remove") + 2, y + 1, settle=0.8)
     check(not os.path.exists(os.path.join(shop, "opt", "phoenix-music")), "Remove uninstalls it")
+    # sign-in style: switch to the username box in Settings > Users
+    menu(e, "Settings")
+    p = e.find("Users")
+    e.click(p[0], p[1], settle=0.3)
+    p = e.find("User tiles")
+    check(p, "Settings > Users has the sign-in screen style")
+    e.click(p[0] + 1, p[1], settle=0.3)
+    check("Username box" in text(e), "and it switches to the username box")
+    menu(e, "Sign out")
+    check("Username" in text(e) and "Password" in text(e) and "Choose your account" not in text(e), "the sign-in screen then asks for a username")
+    shot(e, "31_sign_in_text")
+    sign_in(e, "aaron", "hunter2")
+    check(desktop(e), "and signing in that way works")
 
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")

@@ -1,10 +1,51 @@
 -- Phoenix OS sign-in, lock and first-run setup screens.
+--
+-- Sign-in comes in two styles, picked in Settings > Users (stored in /etc/login.cfg):
+--   profiles  every account as a tile; tap yours and type your password (default)
+--   text      type a username and password, for computers where the list of
+--             accounts shouldn't be on show
+-- All of them sit on the Phoenix OS background with the logo at the bottom.
 local sys = sys
 local ui, theme = sys.ui, sys.theme
 local L = {}
 
+local CONFIG = "/etc/login.cfg"
+local BG = colors.blue -- the background's main colour, for text sitting on it
+
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 
+function L.style()
+    local f = fs.open(CONFIG, "r")
+    local cfg = f and textutils.unserialize(f.readAll() or "") or {}
+    if f then f.close() end
+    return cfg.style == "text" and "text" or "profiles"
+end
+
+------------------------------------------------------------------ avatars
+-- A person on a coloured square; each account gets its own colour from its name.
+local AVATAR_COLOURS = { "1", "e", "a", "d", "9", "2", "c", "5" }
+local function avatarColour(name)
+    local n = 0
+    for i = 1, #name do n = (n * 31 + name:byte(i)) % 997 end
+    return AVATAR_COLOURS[n % #AVATAR_COLOURS + 1]
+end
+-- 12x9 pixel art: X is the account's colour, 0 the person
+local AVATAR = {
+    { "\128\128\135\139\128\128", "XXXXXX", "XX00XX" },
+    { "\128\159\132\136\144\128", "XXXX0X", "X000XX" },
+    { "\143\143\143\143\143\143", "X0000X", "______" },
+}
+local AVATAR_W = 6
+
+local function drawAvatar(t, x, y, name, under)
+    local c = avatarColour(name)
+    for i, part in ipairs(AVATAR) do
+        t.setCursorPos(x, y + i - 1)
+        t.blit(part[1], part[2]:gsub("X", c):gsub("_", under), part[3]:gsub("X", c):gsub("_", under))
+    end
+end
+
+------------------------------------------------------------------ the screen
 -- Show a full-screen system screen. build(form, W, H) adds the widgets.
 local function show(build)
     local WM = sys.wm
@@ -15,7 +56,7 @@ local function show(build)
         form:event(name, a, b, c)
         if WM.overlay == ov then form:draw() end
     end)
-    form = ui.form(ov.term, { bg = theme.desktop, fg = colors.white })
+    form = ui.form(ov.term, { bg = BG, fg = colors.white })
     build(form, W, H)
     ov.resize = function() show(build) end
     WM.overlay = ov
@@ -24,39 +65,68 @@ local function show(build)
     return form
 end
 
--- The parts every system screen shares: title, white panel, edition line, computer name.
-local function chrome(form, W, H, px, py, pw, ph)
+-- The background picture, the computer's name in the corner and the power and
+-- keyboard buttons along the bottom. extra(t) draws anything else on top.
+local function backdrop(form, W, H, extra)
+    local rows = sys.wallpaper.render("signin", W, H)
     form.paint = function(t)
-        local title = "P H O E N I X   O S"
-        t.setBackgroundColour(theme.desktop)
-        t.setTextColour(colors.white)
-        t.setCursorPos(math.floor((W - #title) / 2) + 1, py - 3)
-        t.write(title)
-        local sub = sys.edition .. " Edition"
+        for y = 1, H do
+            t.setCursorPos(1, y)
+            t.blit(rows[y][1], rows[y][2], rows[y][3])
+        end
+        local host = sys.kernel.hostname()
+        t.setBackgroundColour(BG)
         t.setTextColour(theme.desktopText)
-        t.setCursorPos(math.floor((W - #sub) / 2) + 1, py - 2)
-        t.write(sub)
+        t.setCursorPos(W - #host, 1)
+        t.write(host)
+        if extra then extra(t) end
+    end
+    form:add(ui.button({ x = W - 9, y = H, text = "Restart", bg = colors.gray, fg = colors.white,
+        onClick = function() sys.kernel.power("reboot") end }))
+    form:add(ui.button({ x = W - 21, y = H, text = "Shut down", bg = colors.gray, fg = colors.white,
+        onClick = function() sys.kernel.power("shutdown") end }))
+    -- Development builds on the CraftOS-PC phone app: a button for the on-screen keyboard
+    if sys.touch and mobile.openKeyboard then
+        form:add(ui.button({ x = 2, y = H, text = "\127 Keyboard", bg = colors.gray, fg = colors.white, onClick = function()
+            local open = sys.wm.keyboardOpen
+            if mobile.isKeyboardOpen then
+                local ok, isOpen = pcall(mobile.isKeyboardOpen)
+                if ok then open = isOpen end
+            end
+            sys.wm.keyboardOpen = not open
+            pcall(mobile.openKeyboard, not open)
+        end }))
+    end
+end
+
+-- A password box with a go button beside it, centred at row y. Returns the input and a message label.
+local function passwordRow(form, W, y, onGo)
+    local w = math.min(24, W - 8)
+    local x = math.floor((W - w - 4) / 2) + 1
+    local pass = form:add(ui.input({ x = x, y = y, w = w, mask = "\7", maxLen = 32, placeholder = "Password" }))
+    form:add(ui.button({ x = x + w + 1, y = y, text = "\16", bg = theme.start, fg = colors.white, onClick = onGo }))
+    local msg = form:add(ui.label({ x = 2, y = y + 1, w = W - 2, text = "", align = "centre", fg = colors.yellow, bg = BG }))
+    pass.onEnter = onGo
+    return pass, msg
+end
+
+-- A white panel for the text-style screens; returns its x, y.
+local function panel(W, H, pw, ph)
+    return math.floor((W - pw) / 2) + 1, math.max(2, math.floor((H - ph) / 2) - 1)
+end
+
+local function panelPaint(px, py, pw, ph, title)
+    return function(t)
         t.setBackgroundColour(colors.white)
         for y = py, py + ph - 1 do
             t.setCursorPos(px, y)
             t.write((" "):rep(pw))
         end
-        t.setBackgroundColour(theme.desktop)
-        t.setTextColour(theme.desktopText)
-        local foot = "Phoenix OS " .. sys.edition .. " " .. sys.version
-        t.setCursorPos(math.floor((W - #foot) / 2) + 1, H)
-        t.write(foot)
-        local host = sys.kernel.hostname()
-        t.setCursorPos(W - #host, 1)
-        t.write(host)
+        t.setCursorPos(px, py)
+        t.setBackgroundColour(theme.titleActive)
+        t.setTextColour(colors.white)
+        t.write((" " .. title .. (" "):rep(pw)):sub(1, pw))
     end
-end
-
-local function powerButtons(form, H)
-    form:add(ui.button({ x = 2, y = H - 1, text = "Shut down", bg = colors.gray, fg = colors.white,
-        onClick = function() sys.kernel.power("shutdown") end }))
-    form:add(ui.button({ x = 14, y = H - 1, text = "Restart", bg = colors.gray, fg = colors.white,
-        onClick = function() sys.kernel.power("reboot") end }))
 end
 
 local function field(form, px, y, label, w, mask)
@@ -67,10 +137,9 @@ end
 ------------------------------------------------------------------ first run
 function L.setup()
     show(function(form, W, H)
-        local pw, ph = 37, 12
-        local px, py = math.floor((W - pw) / 2) + 1, 5
-        chrome(form, W, H, px, py, pw, ph)
-        form:add(ui.label({ x = px + 2, y = py + 1, text = "Welcome to Phoenix OS.", fg = colors.black, bg = colors.white }))
+        local pw, ph = 37, 13
+        local px, py = panel(W, H, pw, ph)
+        backdrop(form, W, H, panelPaint(px, py, pw, ph, "Welcome to Phoenix OS"))
         form:add(ui.label({ x = px + 2, y = py + 2, text = "Create the administrator account:", fg = colors.gray, bg = colors.white }))
         local user = field(form, px, py + 4, "Username", 21)
         local pass = field(form, px, py + 6, "Password", 21, "\7")
@@ -95,69 +164,139 @@ function L.setup()
         user.onEnter = function() form:setFocus(pass) end
         pass.onEnter = function() form:setFocus(again) end
         again.onEnter = create
-        form:add(ui.button({ x = px + pw - 18, y = py + 10, w = 16, text = "Create account", bg = colors.blue, fg = colors.white, onClick = create }))
+        form:add(ui.button({ x = px + pw - 18, y = py + 11, w = 16, text = "Create account", bg = colors.blue, fg = colors.white, onClick = create }))
         form:setFocus(user)
     end)
 end
 
------------------------------------------------------------------- sign in
-function L.show()
-    if sys.users.count() == 0 then return L.setup() end
+------------------------------------------------------------------ sign in: profiles
+local function failed(name, pass, msg, form, text)
+    sys.kernel.log("WARN", "Failed sign-in for '" .. name:sub(1, 16) .. "'")
+    msg.text = text
+    pass:set("")
+    form:setFocus(pass)
+end
+
+local function showProfiles()
+    local users = sys.users.list()
+    table.sort(users, function(a, b) return a.name < b.name end)
+    local chosen = #users == 1 and users[1].name or nil
     show(function(form, W, H)
-        local pw, ph = 33, 9
-        local px, py = math.floor((W - pw) / 2) + 1, math.floor((H - ph) / 2) + 2
-        chrome(form, W, H, px, py, pw, ph)
-        form:add(ui.label({ x = px + 2, y = py + 1, text = "Sign in", fg = colors.gray, bg = colors.white }))
-        local user = field(form, px, py + 3, "Username", 17)
-        local pass = field(form, px, py + 5, "Password", 17, "\7")
-        local msg = form:add(ui.label({ x = px + 2, y = py + 6, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
+        local tileW = 13
+        local perRow = math.max(1, math.min(#users, math.floor((W - 2) / tileW)))
+        local rowsOfTiles = math.ceil(#users / perRow)
+        local tilesTop = math.max(2, math.floor(H * 0.42) - rowsOfTiles * 5 + 1)
+        local pass, msg
+
+        -- The tiles: avatar and name; the chosen one is highlighted.
+        local tiles = { x = 1, y = tilesTop, spots = {} }
+        function tiles:hit(x, y)
+            for _, s in ipairs(self.spots) do
+                if x >= s.x and x < s.x + tileW and y >= s.y and y < s.y + 5 then return true end
+            end
+            return false
+        end
+        function tiles:draw(t)
+            self.spots = {}
+            for i, u in ipairs(users) do
+                local row, col = math.floor((i - 1) / perRow), (i - 1) % perRow
+                local inRow = math.min(perRow, #users - row * perRow)
+                local left = math.floor((W - inRow * tileW) / 2) + 1
+                local x, y = left + col * tileW, self.y + row * 5
+                local on = u.name == chosen
+                drawAvatar(t, x + math.floor((tileW - AVATAR_W) / 2), y, u.name, on and "0" or "b")
+                local name = u.name:sub(1, tileW - 1)
+                t.setCursorPos(x, y + 3)
+                t.setBackgroundColour(on and colors.white or BG)
+                t.setTextColour(on and colors.black or colors.white)
+                local pad = math.floor((tileW - #name) / 2)
+                t.write((" "):rep(pad) .. name .. (" "):rep(tileW - #name - pad))
+                self.spots[#self.spots + 1] = { x = x, y = y, name = u.name }
+            end
+        end
+        function tiles:click(_, x, y)
+            for _, s in ipairs(self.spots) do
+                if x >= s.x and x < s.x + tileW and y >= s.y and y < s.y + 5 then
+                    chosen = s.name
+                    msg.text = ""
+                    pass:set("")
+                    pass.hidden = false
+                    form:setFocus(pass)
+                end
+            end
+        end
+        backdrop(form, W, H)
+        form:add(tiles)
+        local passY = tilesTop + rowsOfTiles * 5
+        local function signIn()
+            if not chosen then return end
+            local account = sys.users.verify(chosen, pass.value)
+            if account then sys.kernel.startSession(account) else failed(chosen, pass, msg, form, "That password isn't right") end
+        end
+        pass, msg = passwordRow(form, W, passY, signIn)
+        if not chosen then msg.text = "Choose your account" end
+        form:setFocus(chosen and pass or tiles)
+    end)
+end
+
+------------------------------------------------------------------ sign in: text
+local function showText()
+    show(function(form, W, H)
+        local pw, ph = 33, 8
+        local px, py = panel(W, H, pw, ph)
+        backdrop(form, W, H, panelPaint(px, py, pw, ph, "Sign in"))
+        local user = field(form, px, py + 2, "Username", 17)
+        local pass = field(form, px, py + 4, "Password", 17, "\7")
+        local msg = form:add(ui.label({ x = px + 2, y = py + 5, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
         local function signIn()
             local name = trim(user.value):lower()
             local account = sys.users.verify(name, pass.value)
-            if account then
-                sys.kernel.startSession(account)
-            else
-                sys.kernel.log("WARN", "Failed sign-in for '" .. name:sub(1, 16) .. "'")
-                msg.text = "Wrong username or password"
-                pass:set("")
-                form:setFocus(pass)
-            end
+            if account then sys.kernel.startSession(account) else failed(name, pass, msg, form, "Wrong username or password") end
         end
         user.onEnter = function() form:setFocus(pass) end
         pass.onEnter = signIn
-        form:add(ui.button({ x = px + pw - 13, y = py + 7, w = 11, text = "Sign in", bg = colors.blue, fg = colors.white, onClick = signIn }))
-        powerButtons(form, H)
+        form:add(ui.button({ x = px + pw - 13, y = py + 6, w = 11, text = "Sign in", bg = colors.blue, fg = colors.white, onClick = signIn }))
         form:setFocus(user)
     end)
+end
+
+function L.show()
+    if sys.users.count() == 0 then return L.setup() end
+    if L.style() == "text" then return showText() end
+    return showProfiles()
 end
 
 ------------------------------------------------------------------ lock
 -- Programs keep running behind the lock screen; only the keyboard and mouse are held.
+-- It shows the signed-in account's tile, whichever sign-in style is in use.
 function L.lock()
     local K = sys.kernel
     local name = K.session.name
     K.log("INFO", name .. " locked the computer")
     show(function(form, W, H)
-        local pw, ph = 33, 9
-        local px, py = math.floor((W - pw) / 2) + 1, math.floor((H - ph) / 2) + 2
-        chrome(form, W, H, px, py, pw, ph)
-        form:add(ui.label({ x = px + 2, y = py + 1, text = "Locked", fg = colors.gray, bg = colors.white }))
-        form:add(ui.label({ x = px + 2, y = py + 3, text = "\2 " .. name, fg = colors.black, bg = colors.white }))
-        local pass = field(form, px, py + 5, "Password", 17, "\7")
-        local msg = form:add(ui.label({ x = px + 2, y = py + 6, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
+        local top = math.max(2, math.floor(H * 0.42) - 4)
+        backdrop(form, W, H, function(t)
+            drawAvatar(t, math.floor((W - AVATAR_W) / 2) + 1, top, name, "b")
+            local text = name .. "  \7  Locked"
+            t.setCursorPos(math.floor((W - #text) / 2) + 1, top + 3)
+            t.setBackgroundColour(BG)
+            t.setTextColour(colors.white)
+            t.write(text)
+        end)
+        local pass, msg
         local function unlock()
             if sys.users.verify(name, pass.value) then
                 sys.wm.overlay = nil
                 sys.wm.invalidate()
             else
                 K.log("WARN", "Failed unlock for " .. name)
-                msg.text = "Wrong password"
+                msg.text = "That password isn't right"
                 pass:set("")
             end
         end
-        pass.onEnter = unlock
-        form:add(ui.button({ x = px + pw - 12, y = py + 7, w = 10, text = "Unlock", bg = colors.blue, fg = colors.white, onClick = unlock }))
-        form:add(ui.button({ x = px + 2, y = py + 7, w = 10, text = "Sign out", onClick = function() K.power("logoff") end }))
+        pass, msg = passwordRow(form, W, top + 5, unlock)
+        form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 7, text = "Sign out", bg = colors.gray, fg = colors.white,
+            onClick = function() K.power("logoff") end }))
         form:setFocus(pass)
     end)
 end

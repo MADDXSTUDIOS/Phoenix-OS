@@ -172,7 +172,7 @@ build[3] = function(x, w, h)
     for _, u in ipairs(users) do
         items[#items + 1] = " " .. u.name .. (u.admin and "  (administrator)" or "")
     end
-    local list = form:add(ui.list({ x = x, y = 4, w = w, h = math.max(2, h - 7), items = items, bg = colors.lightGray }))
+    local list = form:add(ui.list({ x = x, y = 4, w = w, h = math.max(2, h - (admin and 9 or 7)), items = items, bg = colors.lightGray }))
     local y = h - 1
     form:add(ui.button({ x = x, y = y, text = "Password", onClick = function()
         local old = ui.prompt(t, "Change password", "Current password:", "", "\7")
@@ -197,6 +197,24 @@ build[3] = function(x, w, h)
             local ok, err = phoenix.users.add(name, pass, makeAdmin)
             if not ok then ui.message(t, "Settings", err) end
             rebuild()
+        end }))
+        -- How the sign-in screen looks: everyone's tiles, or a username and password box
+        local function style()
+            local f = fs.open("/etc/login.cfg", "r")
+            local cfg = f and textutils.unserialize(f.readAll() or "") or {}
+            if f then f.close() end
+            return cfg.style == "text" and "text" or "profiles"
+        end
+        form:add(ui.label({ x = x, y = y - 2, text = "Sign-in screen", fg = colors.gray }))
+        local styleBtn
+        styleBtn = form:add(ui.button({ x = x + 15, y = y - 2, text = style() == "text" and "Username box" or "User tiles", onClick = function()
+            local next = style() == "text" and "profiles" or "text"
+            local f = fs.open("/etc/login.cfg", "w")
+            if f then
+                f.write(textutils.serialize({ style = next }))
+                f.close()
+            end
+            styleBtn.text = next == "text" and "Username box" or "User tiles"
         end }))
         form:add(ui.button({ x = x + 17, y = y, text = "Remove", onClick = function()
             local u = users[list.sel]
