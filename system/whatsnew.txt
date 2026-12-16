@@ -1,5 +1,8 @@
-# id = 0.3.2
-Phoenix OS 0.3.2
+# id = 0.3.3
+Phoenix OS 0.3.3
+- Fixed: the automatic update check looked at the wrong branch on development builds, so the "Update available" box never turned up. It does now.
+
+Also in 0.3.2:
 - Faster updates: only the files that changed are downloaded (from the next update on), and each one is checked before anything is written.
 - Repair: Settings > Updates > Repair (or update repair in the Shell) downloads every Phoenix OS file again. For when something's broken or system files were edited.
 - Recovery mode has a repair command too: it runs the installer again and keeps your accounts and files.

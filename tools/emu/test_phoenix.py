@@ -802,7 +802,11 @@ def main():
     with open(os.path.join(blank, "system", "manifest.txt"), "a") as f:
         f.write("apps/old/main.lua\n")
 
-    e = Emu(LUA, blank, http_dir=remote, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/")
+    # follow the dev branch, like a development build installed with `install.lua dev`
+    # (the background check has to look at dev too, not main)
+    with open(os.path.join(blank, "etc", "update.cfg"), "w") as f:
+        f.write('{ branch = "dev" }')
+    e = Emu(LUA, blank, http_dir=remote, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/dev/")
     e.boot()
     e.run(2)
     e.type("admin")

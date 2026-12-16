@@ -735,11 +735,7 @@ function K.installUpdate(p, info, progress)
         or info.base:find("..", 1, true) or not info.base:match("/$") then
         return nil, "Updates can only come from the Phoenix OS repository"
     end
-    -- the kernel's own copy of the updater, which can see sys.sha256 to check downloads
-    local okU, U = pcall(privileged, function()
-        local fn = assert(loadfile("/lib/update.lua", nil, setmetatable({ sys = sys }, { __index = realG })))
-        return fn()
-    end)
+    local okU, U = pcall(privileged, K.loadUpdater)
     if not okU or type(U) ~= "table" then return nil, "The updater is missing" end
     local res = http.get(info.base .. "manifest.txt")
     if not res then return nil, "Couldn't reach the update server" end
@@ -1187,6 +1183,14 @@ end
 -- Fails silently: no internet, GitHub down or http switched off just means no notification.
 local UPDATE_EVERY = 120 -- seconds between background update checks
 
+-- The system's own copy of the updater. It needs to see `sys`: that's how it knows
+-- this is a development build (so it follows the dev branch, not main) and how it
+-- checks downloads (sys.sha256).
+function K.loadUpdater()
+    local fn = assert(loadfile("/lib/update.lua", nil, setmetatable({ sys = sys }, { __index = realG })))
+    return fn()
+end
+
 function K.checkForUpdate()
     local s = K.session
     if not s or not s.admin then return end
@@ -1201,7 +1205,7 @@ function K.checkForUpdate()
         name = "Update check", system = true,
         fn = function()
             local text, found
-            local ok, update = pcall(dofile, "/lib/update.lua")
+            local ok, update = pcall(K.loadUpdater)
             if not ok then
                 text = "The updater is missing"
             else
