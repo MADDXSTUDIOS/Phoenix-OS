@@ -1240,9 +1240,17 @@ def main():
     notes = open(wn).read()
     with open(wn, "w") as f:
         f.write(notes.replace("# id = ", "# id = test-") )
+    # pretend aaron last saw the 0.3.2 notes: he gets every version since, and nothing older
+    acfg = os.path.join(shop, "usr", "aaron", ".config", "phoenix.cfg")
+    data = open(acfg).read()
+    data = re.sub(r'(\[ ?"whatsnew\.seen" ?\] = )"[^"]*"', r'\1"0.3.2"', data)
+    with open(acfg, "w") as f:
+        f.write(data)
     sign_in(e, "aaron", "hunter2")
     e.run(1.5)
-    check("What's new" in text(e) and "Phoenix OS" in text(e), "after an update, What's new opens once")
+    check("New since 0.3.2" in text(e) and "Phoenix OS 0.3.4" in text(e) and "Phoenix OS 0.3.3" in text(e),
+          "after an update, What's new shows each version since the last one seen")
+    check("Phoenix OS 0.3.2" not in text(e), "and not the ones already seen")
     shot(e, "34_whats_new")
     p = e.find(" OK ")
     e.click(p[0] + 1, p[1], settle=0.3)

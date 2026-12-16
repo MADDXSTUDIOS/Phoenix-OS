@@ -1,18 +1,21 @@
-# id = 0.3.3
-Phoenix OS 0.3.3
+# id = 0.3.4
+## 0.3.4
+- What's new now shows only what's changed since you last saw it, version by version. Open it from Settings > Updates to see the whole history.
+
+## 0.3.3
 - Fixed: the automatic update check looked at the wrong branch on development builds, so the "Update available" box never turned up. It does now.
 
-Also in 0.3.2:
+## 0.3.2
 - Faster updates: only the files that changed are downloaded (from the next update on), and each one is checked before anything is written.
 - Repair: Settings > Updates > Repair (or update repair in the Shell) downloads every Phoenix OS file again. For when something's broken or system files were edited.
 - Recovery mode has a repair command too: it runs the installer again and keeps your accounts and files.
 - Editor warns you when you open a system file, since editing them can break Phoenix OS and updates may undo your changes.
 
-Also in 0.3.1:
+## 0.3.1
 - Updates are now checked every 2 minutes (and 5 seconds after an administrator signs in), so the "Update available" box turns up soon after a new version comes out.
 - Settings > Updates shows when the last check ran and how it went. Problems go in the event log (/etc/events.log).
 
-Also in 0.3.0:
+## 0.3.0
 - Administrator sign-off: standard users can now install apps, add programs and unlock Settings by getting an administrator to type their password. In the Shell, type elevate.
 - Phoenix Security: if a program tries to change the files that start the computer (startup.lua, /system, /lib, /apps), you're asked to Allow or Block it first. Phoenix's own updates don't ask.
 - New built-in apps: Calculator and Paint, in Start > Programs. Paint starts on white; Picture > Background colour changes it.
@@ -21,21 +24,21 @@ Also in 0.3.0:
 - Settings > About (it was System, now the last tab): the Phoenix logo, version, this computer's details and the licence. Type about in the Shell to jump there.
 - The Phoenix Software licence: shown when you install, and any time in Settings > About > Licence. Ember Store apps can have their own.
 
-Also in 0.2.3:
+## 0.2.3
 - Icons for programs that don't have one: a letter tile by default, or pick one of 12 built-in icons when you add a program.
 - Right-click an installed program and choose Change icon to swap it any time.
 
-Also in 0.2.2:
+## 0.2.2
 - Tidier desktop: just Files, Ember Store, the Recycle Bin and anything you install.
 - Drag desktop icons wherever you like. Drop one on another to swap them.
 - Right-click any program in the Start menu to add it to the desktop (or remove it).
 
-Also in 0.2.1:
+## 0.2.1
 - New sign-in screen: tap your account's tile and type your password. Settings > Users can switch to a username box instead.
 - Guest account: switch it on in Settings > Users. No password, and everything is wiped when the guest signs out.
 - This window: after each update, you'll see what's new once.
 
-Also new since 0.1.2:
+## 0.2.0
 - Volume: tap the sound icon by the clock for a slider and mute. It works for every program's sound.
 - Ember Store: browse, install and update apps. Phoenix Music is the first one.
 - Wallpapers: eight built in, the Phoenix OS logo by default. Settings > Personalise.

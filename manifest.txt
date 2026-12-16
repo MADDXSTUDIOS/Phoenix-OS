@@ -1,18 +1,18 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
-# version = 0.3.3-dev
-# build = 1e4da1af6eef6c46
+# version = 0.3.4-dev
+# build = 9251959e62d8b925
 # hash startup.lua 4836be490f96587e
-# hash system/boot.lua ba372a5bb2cb2c3f
+# hash system/boot.lua 1de2f01701a5061b
 # hash system/desktop.lua 49b12098f6a76576
 # hash system/eula.txt 4d5af976f9264a03
-# hash system/kernel.lua bf33c5d690b6aa21
+# hash system/kernel.lua ea940cbb9e149e8d
 # hash system/login.lua 3ccbe15614f13931
 # hash system/repair.lua 6e42da2dc0b17afa
 # hash system/shelllib.lua 0d4765e408c9e2ea
 # hash system/theme.lua 67c500cc154dae34
 # hash system/users.lua 159a018c9072aea6
 # hash system/wallpaper.lua 50d47cb7d4298f86
-# hash system/whatsnew.txt 852c1f34f667ae38
+# hash system/whatsnew.txt 74f094087917bf23
 # hash system/wm.lua 70587c98214ac62d
 # hash lib/icons.lua b48491b164ee5bd1
 # hash lib/installer.lua b3552ccf1b74ecbc
@@ -45,7 +45,7 @@
 # hash apps/viewer/app.cfg 4e0ea0376ff357d1
 # hash apps/viewer/main.lua 370087441a94e8cc
 # hash apps/whatsnew/app.cfg 212115410a3ca28b
-# hash apps/whatsnew/main.lua eafe600bd405eb20
+# hash apps/whatsnew/main.lua 06ac4b8aa3ed6100
 startup.lua
 system/boot.lua
 system/desktop.lua

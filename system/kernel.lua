@@ -997,6 +997,16 @@ function K.makeApi(p)
     -- Ask for administrator rights (an admin signs it off). True if this program has them now.
     function A.elevate(reason) return K.elevate(p, reason) end
     function A.isAdmin() return p.admin == true or p.system == true end
+    -- What's new: the release notes, /system/whatsnew.txt (anyone can read them).
+    function A.whatsnew()
+        return privileged(function()
+            local f = orig.fs.open("/system/whatsnew.txt", "r")
+            if not f then return nil end
+            local text = f.readAll()
+            f.close()
+            return text
+        end)
+    end
     -- The Phoenix Software licence: text, version (anyone can read it).
     function A.eula()
         return privileged(function()
@@ -1170,9 +1180,13 @@ function K.startSession(user)
     end
     -- What's new: shown once per user after an update (not to guests or brand-new accounts)
     local id = whatsNewId()
-    if id and not user.guest and K.getSetting("whatsnew.seen") ~= id then
+    local seen = K.getSetting("whatsnew.seen")
+    if id and not user.guest and seen ~= id then
         K.setSetting("whatsnew.seen", id)
-        if not fresh and K.apps.whatsnew then K.after(1, function() K.launchApp("whatsnew") end) end
+        -- show the notes for every version since the one they last saw
+        if not fresh and K.apps.whatsnew then
+            K.after(1, function() K.launchApp("whatsnew", { type(seen) == "string" and seen or id, n = 1 }) end)
+        end
     end
 end
 
