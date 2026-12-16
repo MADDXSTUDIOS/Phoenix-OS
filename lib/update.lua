@@ -108,7 +108,16 @@ end
 
 -- Download everything first, then write, so a failed download changes nothing.
 -- progress(done, total, path) is called as files arrive. Returns true or nil, error.
+-- Inside Phoenix the install is handed to the system, which is the only thing
+-- allowed to change system files without asking.
 function U.install(info, progress)
+    if phoenix and phoenix.installUpdate then return phoenix.installUpdate(info, progress) end
+    local got, err = U.download(info, progress)
+    if not got then return nil, err end
+    return U.apply(info, got)
+end
+
+function U.download(info, progress)
     local got = {}
     for i, path in ipairs(info.files) do
         if not managed(path) then return nil, "Refusing to write " .. path end
@@ -118,8 +127,13 @@ function U.install(info, progress)
         got[path] = body
     end
     if progress then progress(#info.files, #info.files, nil) end
+    return got
+end
 
+-- Write what U.download fetched. Nothing in here waits, so it runs in one go.
+function U.apply(info, got)
     for path, body in pairs(got) do
+        if not managed(path) then return nil, "Refusing to write " .. path end
         local f, err = fs.open("/" .. path, "wb")
         if not f then return nil, "Couldn't write " .. path .. ": " .. tostring(err) end
         f.write(body)

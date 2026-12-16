@@ -1,5 +1,14 @@
-# id = 0.2.3
-Phoenix OS 0.2.3
+# id = 0.3.0
+Phoenix OS 0.3.0
+- Administrator sign-off: standard users can now install apps, add programs and unlock Settings by getting an administrator to type their password. In the Shell, type elevate.
+- Phoenix Security: if a program tries to change the files that start the computer (startup.lua, /system, /lib, /apps), you're asked to Allow or Block it first. Phoenix's own updates don't ask.
+- New built-in apps: Calculator and Paint, in Start > Programs. Paint starts on white; Picture > Background colour changes it.
+- Accounts without a password: leave it blank and the account signs in with a tap.
+- Administrators can reset someone's password (Settings > Users, pick them, Password): they choose a new one the next time they sign in.
+- Settings > About (it was System, now the last tab): the Phoenix logo, version, this computer's details and the licence. Type about in the Shell to jump there.
+- The Phoenix Software licence: shown when you install, and any time in Settings > About > Licence. Ember Store apps can have their own.
+
+Also in 0.2.3:
 - Icons for programs that don't have one: a letter tile by default, or pick one of 12 built-in icons when you add a program.
 - Right-click an installed program and choose Change icon to swap it any time.
 

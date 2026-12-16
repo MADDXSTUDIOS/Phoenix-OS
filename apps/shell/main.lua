@@ -14,6 +14,18 @@ print("Type 'help' for a list of commands.")
 
 local builtins = {}
 
+-- Ask an administrator to sign off (User Account Control). Once they have, this
+-- Shell and everything run from it has administrator rights until it's closed.
+local function needAdmin(what)
+    if admin then return true end
+    if phoenix.elevate(what) then
+        admin = true
+        return true
+    end
+    printError("Administrator rights needed")
+    return false
+end
+
 function builtins.help()
     term.setTextColor(colors.white)
     print("Phoenix commands:")
@@ -23,6 +35,8 @@ function builtins.help()
     print(" ps              list running programs")
     print(" kill <pid>      stop a program")
     print(" whoami, ver     who you are, system version")
+    print(" about           version and system info (Settings)")
+    print(" elevate         run this Shell as an administrator")
     print(" update          check for and install updates")
     print(" whatsnew        what changed in this version")
     if phoenix.dev then print(" update branch <name>  update from another branch") end
@@ -37,6 +51,14 @@ function builtins.help()
 end
 
 function builtins.exit() running = false end
+function builtins.elevate()
+    if admin then print("This Shell already has administrator rights.") return end
+    if needAdmin("run this Shell as an administrator") then
+        term.setTextColor(colors.lime)
+        print("This Shell now has administrator rights until you close it.")
+    end
+end
+function builtins.about() phoenix.launch("settings", "about") end
 function builtins.whoami() print(user .. (admin and " (administrator)" or "")) end
 function builtins.ver() print("Phoenix OS " .. phoenix.edition .. " " .. phoenix.version .. " on " .. _HOST) end
 
@@ -68,12 +90,12 @@ function builtins.update(a, b)
     local update = require("update")
     if a == "branch" and phoenix.dev then
         if not b then print("Updating from: " .. update.getBranch()) return end
-        if not admin then printError("Administrator rights needed") return end
+        if not needAdmin("change where updates come from") then return end
         local ok, err = update.setBranch(b)
         if ok then print("Updates will now come from: " .. b) else printError(err) end
         return
     end
-    if not admin then printError("Administrator rights needed") return end
+    if not needAdmin("update Phoenix OS") then return end
     print("Installed: " .. update.describe(update.installed()))
     print("Checking " .. update.getBranch() .. "...")
     local info, err = update.check()

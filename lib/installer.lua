@@ -8,6 +8,15 @@
 --   for _, app in ipairs(installer.list()) do print(app.id, app.name, app.source) end
 local I = {}
 
+-- Administrator rights for an install or removal: a standard user's program asks an
+-- admin to sign it off (User Account Control).
+local function needAdmin(what)
+    if phoenix.isAdmin and phoenix.isAdmin() then return true end
+    if phoenix.elevate and phoenix.elevate(what) then return true end
+    local _, admin = phoenix.user()
+    return admin
+end
+
 -- "n6T2tgzu" or "pastebin.com/n6T2tgzu" -> the raw Pastebin link; any other link stays as it is.
 function I.resolve(source)
     source = (source or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -44,8 +53,7 @@ end
 -- Install it. opts: { desktop = true, group = "Programs", replace = true }
 function I.install(source, name, opts)
     opts = opts or {}
-    local _, admin = phoenix.user()
-    if not admin then return nil, "Only administrators can add programs" end
+    if not needAdmin("add " .. tostring(name)) then return nil, "Only administrators can add programs" end
     if type(name) ~= "string" or not name:match("%S") then return nil, "Give the program a name" end
     name = name:gsub("^%s+", ""):gsub("%s+$", "")
     local id = I.idFor(name)
@@ -74,8 +82,7 @@ function I.install(source, name, opts)
 end
 
 function I.uninstall(id)
-    local _, admin = phoenix.user()
-    if not admin then return nil, "Only administrators can remove programs" end
+    if not needAdmin("remove " .. tostring(id)) then return nil, "Only administrators can remove programs" end
     local dir = "/opt/" .. tostring(id)
     if type(id) ~= "string" or id:find("[/.]") or not fs.isDir(dir) then return nil, "No program called " .. tostring(id) end
     fs.delete(dir)
@@ -87,8 +94,7 @@ end
 -- Give an installed program a different icon: an id from the built-in set, or
 -- "letter" for its letter tile.
 function I.setIcon(id, iconId)
-    local _, admin = phoenix.user()
-    if not admin then return nil, "Only administrators can change program icons" end
+    if not needAdmin("change the icon of " .. tostring(id)) then return nil, "Only administrators can change program icons" end
     local path = "/opt/" .. tostring(id) .. "/app.cfg"
     local f = fs.open(path, "r")
     if not f then return nil, "No program called " .. tostring(id) end
@@ -188,8 +194,7 @@ end
 -- anything is written, so a failed download leaves the old version working.
 -- progress(done, total, file) is called as files arrive.
 function I.installApp(app, progress)
-    local _, admin = phoenix.user()
-    if not admin then return nil, "Only administrators can install apps" end
+    if not needAdmin("install " .. tostring(app.name)) then return nil, "Only administrators can install apps" end
     local names = {}
     for name in pairs(app.files) do
         if type(name) ~= "string" or name:find("%.%.") or name:sub(1, 1) == "/" then return nil, "Bad file name in the store listing" end

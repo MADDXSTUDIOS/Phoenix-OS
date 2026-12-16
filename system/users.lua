@@ -1,4 +1,6 @@
 -- Local accounts: /etc/users.db holds names, salted password hashes and admin flags.
+-- An account can have no password (nopass): it signs in with a tap. An administrator
+-- can reset someone's password (mustChange): they choose a new one at their next sign-in.
 local sys = sys
 local sha = sys.sha256
 local U = {}
@@ -58,7 +60,10 @@ function U.exists(name) return load().users[name] ~= nil end
 function U.get(name)
     local u = load().users[name]
     if not u then return nil end
-    return { name = name, admin = u.admin and true or false, created = u.created }
+    return {
+        name = name, admin = u.admin and true or false, created = u.created,
+        noPassword = u.nopass == true, mustChange = u.mustChange == true,
+    }
 end
 
 function U.list()
@@ -71,7 +76,11 @@ end
 function U.verify(name, password)
     local u = load().users[name]
     if not u or type(password) ~= "string" then return nil end
-    if hash(password, u.salt) ~= u.hash then return nil end
+    if u.nopass then
+        if password ~= "" then return nil end
+    elseif hash(password, u.salt) ~= u.hash then
+        return nil
+    end
     return U.get(name)
 end
 
@@ -79,9 +88,13 @@ function U.add(name, password, admin)
     local ok, err = U.validName(name)
     if not ok then return false, err end
     if load().users[name] then return false, "That user already exists" end
-    if type(password) ~= "string" or #password < 1 then return false, "Enter a password" end
-    local salt = newSalt()
-    db.users[name] = { salt = salt, hash = hash(password, salt), admin = admin and true or false, created = os.epoch("utc") }
+    if type(password) ~= "string" then return false, "Bad password" end
+    local u = { admin = admin and true or false, created = os.epoch("utc") }
+    if password == "" then u.nopass = true else
+        u.salt = newSalt()
+        u.hash = hash(password, u.salt)
+    end
+    db.users[name] = u
     save()
     fs.makeDir(U.home(name))
     fs.makeDir(U.home(name) .. "/documents")
@@ -106,9 +119,25 @@ end
 function U.setPassword(name, password)
     local u = load().users[name]
     if not u then return false, "No such user" end
-    if type(password) ~= "string" or #password < 1 then return false, "Enter a password" end
-    u.salt = newSalt()
-    u.hash = hash(password, u.salt)
+    if type(password) ~= "string" then return false, "Bad password" end
+    if password == "" then
+        u.nopass, u.salt, u.hash = true, nil, nil
+    else
+        u.nopass = nil
+        u.salt = newSalt()
+        u.hash = hash(password, u.salt)
+    end
+    u.mustChange = nil
+    save()
+    return true
+end
+
+-- An administrator resets someone's password: it's cleared, and they choose a new
+-- one the next time they sign in.
+function U.resetPassword(name)
+    local u = load().users[name]
+    if not u then return false, "No such user" end
+    u.nopass, u.salt, u.hash, u.mustChange = true, nil, nil, true
     save()
     return true
 end

@@ -4,7 +4,6 @@ local ui = require("ui")
 local installer = require("installer")
 local icons = require("icons")
 local t = term.current()
-local _, admin = phoenix.user()
 local form = ui.form(t)
 local source, name, desktop, list, status
 local installed = {}
@@ -24,7 +23,6 @@ local function say(text, colour)
 end
 
 local function add()
-    if not admin then say("Only administrators can add programs.", colors.red) return end
     say("Downloading...", colors.gray)
     form:draw()
     local iconId = iconChoice > 1 and icons.set[iconChoice - 1].id or nil
@@ -48,7 +46,6 @@ end
 local function remove()
     local app = installed[list.sel]
     if not app then return end
-    if not admin then say("Only administrators can remove programs.", colors.red) return end
     if ui.message(t, "Remove program", "Remove " .. app.name .. "? Its files in /opt/" .. app.id .. " are deleted.", { "Remove", "Cancel" }) == 1 then
         local ok, err = installer.uninstall(app.id)
         say(ok and ("Removed " .. app.name .. ".") or err, ok and colors.gray or colors.red)
@@ -63,7 +60,7 @@ local function layout()
     source = form:add(ui.input({ x = 2, y = 2, w = w - 2, placeholder = "e.g. n6T2tgzu" }))
     form:add(ui.label({ x = 2, y = 4, text = "Name" }))
     name = form:add(ui.input({ x = 2, y = 5, w = w - 13, placeholder = "My Program", onEnter = add }))
-    form:add(ui.button({ x = w - 8, y = 5, text = " Add ", onClick = add, disabled = not admin }))
+    form:add(ui.button({ x = w - 8, y = 5, text = " Add ", onClick = add}))
     -- Icon: step through the letter tile and the built-in set with the arrows
     form:add(ui.label({ x = 2, y = 7, text = "Icon" }))
     local preview = { x = 11, y = 7 }
@@ -95,9 +92,9 @@ local function layout()
         local app = installed[list.sel]
         if app then phoenix.launch(app.id) end
     end }))
-    form:add(ui.button({ x = w - 9, y = 13, text = "Remove", onClick = remove, disabled = not admin }))
+    form:add(ui.button({ x = w - 9, y = 13, text = "Remove", onClick = remove}))
     status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray }))
-    if not admin then say("Sign in as an administrator to add or remove programs.") end
+    if not phoenix.isAdmin() then say("Adding or removing needs an administrator's password.") end
     form:setFocus(source)
     refresh()
 end

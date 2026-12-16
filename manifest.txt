@@ -1,9 +1,10 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
-# version = 0.2.3-dev
-# build = 109e42ba3dbd870e
+# version = 0.3.0-dev
+# build = cf33bd01725563fa
 startup.lua
 system/boot.lua
 system/desktop.lua
+system/eula.txt
 system/kernel.lua
 system/login.lua
 system/shelllib.lua
@@ -22,12 +23,16 @@ apps/addprog/app.cfg
 apps/addprog/main.lua
 apps/bin/app.cfg
 apps/bin/main.lua
+apps/calc/app.cfg
+apps/calc/main.lua
 apps/editor/app.cfg
 apps/editor/main.lua
 apps/files/app.cfg
 apps/files/main.lua
 apps/iconpick/app.cfg
 apps/iconpick/main.lua
+apps/paint/app.cfg
+apps/paint/main.lua
 apps/settings/app.cfg
 apps/settings/main.lua
 apps/shell/app.cfg

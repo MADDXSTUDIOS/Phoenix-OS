@@ -72,8 +72,22 @@ function S.make(env, dir, makeRequire)
         return e
     end
     ctl.programEnv = programEnv
-    function ctl.push(p) running[#running + 1] = p end
-    function ctl.pop() running[#running] = nil end
+    -- Each program run gets a number, so the kernel can tell one run from the next
+    -- (the boot guard asks again for every run, not once per Shell window).
+    local runs, runIds = 0, {}
+    local function enter(p)
+        runs = runs + 1
+        running[#running + 1] = p
+        runIds[#runIds + 1] = runs
+    end
+    local function leave()
+        running[#running] = nil
+        runIds[#runIds] = nil
+    end
+    function ctl.push(p) enter(p) end
+    function ctl.pop() leave() end
+    function ctl.runId() return runIds[#runIds] or 0 end
+    function ctl.running() return running[#running] end
 
     function shell.execute(command, ...)
         local progPath = shell.resolveProgram(command)
@@ -81,9 +95,9 @@ function S.make(env, dir, makeRequire)
             env.printError("No such program")
             return false
         end
-        running[#running + 1] = progPath
+        enter(progPath)
         local ok = env.os.run(programEnv(progPath, command, ...), progPath, ...)
-        running[#running] = nil
+        leave()
         return ok
     end
 

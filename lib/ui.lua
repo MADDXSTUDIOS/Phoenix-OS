@@ -760,4 +760,50 @@ function ui.prompt(t, title, label, default, mask)
     return ui.run(form)
 end
 
+-- ui.document(target, title, text, { "I agree", "Decline" }) -> index of the button pressed
+-- A long read (a licence, say) in a scrolling box, with arrow buttons for touch screens.
+-- Blank lines in text separate paragraphs; each paragraph is word-wrapped.
+function ui.document(t, title, text, buttons)
+    buttons = buttons or { "Close" }
+    local W, H = t.getSize()
+    local w, h = math.min(W, 48), H
+    local x, y = math.floor((W - w) / 2) + 1, 1
+    local lines = {}
+    for para in ((text or ""):gsub("\r\n", "\n") .. "\n"):gmatch("(.-)\n") do
+        if para == "" then lines[#lines + 1] = "" else
+            for _, l in ipairs(ui.wrap(para, w - 5)) do lines[#lines + 1] = l end
+        end
+    end
+    local form = ui.form(t, { noClear = true, bg = colors.white })
+    form.paint = function()
+        t.setCursorPos(x, y)
+        t.setBackgroundColour(colors.blue)
+        t.setTextColour(colors.white)
+        t.write(fit(" " .. title, w))
+        t.setBackgroundColour(colors.white)
+        for i = 1, h - 1 do
+            t.setCursorPos(x, y + i)
+            t.write((" "):rep(w))
+        end
+    end
+    local area = form:add(ui.textarea({ x = x + 1, y = y + 2, w = w - 4, h = h - 5, lines = lines, readonly = true, bg = colors.white }))
+    form:add(ui.button({ x = x + w - 2, y = y + 2, w = 1, text = "\30", focusable = false, onClick = function() for _ = 1, math.max(1, math.floor((area.h - 1) / 2)) do area:scroll(-1) end end }))
+    form:add(ui.button({ x = x + w - 2, y = y + h - 4, w = 1, text = "\31", focusable = false, onClick = function() for _ = 1, math.max(1, math.floor((area.h - 1) / 2)) do area:scroll(1) end end }))
+    local total = 0
+    for _, b in ipairs(buttons) do total = total + #b + 5 end
+    local bx = x + w - total
+    local first
+    for i, b in ipairs(buttons) do
+        local btn = form:add(ui.button({
+            x = bx, y = y + h - 2, w = #b + 4, text = b,
+            bg = i == 1 and colors.blue or colors.lightGray, fg = i == 1 and colors.white or colors.black,
+            onClick = function() form.result = i; form.done = true end,
+        }))
+        first = first or btn
+        bx = bx + #b + 5
+    end
+    form:setFocus(area)
+    return ui.run(form)
+end
+
 return ui

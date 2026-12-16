@@ -1,0 +1,35 @@
+# version = 1
+PHOENIX SOFTWARE LICENCE AGREEMENT
+Version 1, December 2026
+
+This is an agreement between you and Phoenix Software (MADDX Studios), who make Phoenix OS. Please read it.
+
+1. What this covers
+This agreement covers Phoenix OS and every other piece of Phoenix software, including Ember Store, Phoenix Music, Phoenix Mail and anything else released under the Phoenix name, and all of their updates ("Phoenix software").
+
+2. Using it means you agree
+By installing, starting, signing in to or otherwise using any Phoenix software, you agree to this agreement. That is true whether or not you saw this agreement, clicked "I agree", or got around being asked. If you don't agree, don't use Phoenix software, and delete it from your computer.
+
+3. What you can do
+You can use Phoenix software for free, on as many in-game computers as you like, on any world or server. You must not claim it as your own work, or sell it.
+
+4. No warranty
+Phoenix software is a fan-made project and comes "as is". We don't promise that it will work, that it will stay available, or that it is free of bugs.
+
+5. We're not responsible for loss
+As far as the law allows, Phoenix Software is not responsible for any loss or damage that comes from using Phoenix software, including lost files, broken computers, broken worlds or servers, or anything else that goes wrong.
+
+6. What you do with it is up to you
+You are responsible for what you do with Phoenix software, and for anything you make, store, send or share with it, such as files, messages and mail. Phoenix Software doesn't check any of it and isn't responsible for it. Follow the rules of whatever server you play on.
+
+7. Other people's apps
+Apps in Ember Store, and programs added from Pastebin or a link, can be made by other people. They belong to their authors, may have their own terms, and are not Phoenix Software's responsibility. Only install things you trust.
+
+8. Not official
+Phoenix software is not made by, or connected to, Mojang, Microsoft or the CC: Tweaked developers. Minecraft is a trademark of Mojang.
+
+9. Changes
+We can change this agreement. A new version comes with Phoenix updates, and you can read the current one any time in Settings > About. If you keep using Phoenix software after a change, you agree to the new version.
+
+10. Ending
+This agreement ends if you break it. If it ends, you must stop using Phoenix software and delete it.

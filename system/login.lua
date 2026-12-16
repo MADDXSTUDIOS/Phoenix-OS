@@ -159,7 +159,6 @@ function L.setup()
             local name = trim(user.value):lower()
             local ok, err = sys.users.validName(name)
             if not ok then msg.text = err form:setFocus(user) return end
-            if #pass.value < 1 then msg.text = "Enter a password" form:setFocus(pass) return end
             if pass.value ~= again.value then
                 msg.text = "The passwords don't match"
                 again:set("")
@@ -177,6 +176,43 @@ function L.setup()
         form:add(ui.button({ x = px + pw - 18, y = py + 11, w = 16, text = "Create account", bg = colors.blue, fg = colors.white, onClick = create }))
         form:setFocus(user)
     end)
+end
+
+------------------------------------------------------------------ new password
+-- After an administrator reset someone's password: they choose a new one (or none).
+function L.newPassword(account)
+    show(function(form, W, H)
+        local pw, ph = 37, 12
+        local px, py = panel(W, H, pw, ph)
+        backdrop(form, W, H, panelPaint(px, py, pw, ph, "Choose a new password"))
+        form:add(ui.label({ x = px + 2, y = py + 2, w = pw - 4, text = "Your password was reset, " .. account.name .. ".", fg = colors.gray, bg = colors.white }))
+        form:add(ui.label({ x = px + 2, y = py + 3, w = pw - 4, text = "Leave it blank for no password.", fg = colors.gray, bg = colors.white }))
+        local pass = field(form, px, py + 5, "Password", 21, "\7")
+        local again = field(form, px, py + 7, "Confirm", 21, "\7")
+        local msg = form:add(ui.label({ x = px + 2, y = py + 8, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
+        local function go()
+            if pass.value ~= again.value then
+                msg.text = "The passwords don't match"
+                again:set("")
+                form:setFocus(again)
+                return
+            end
+            local ok, err = sys.users.setPassword(account.name, pass.value)
+            if not ok then msg.text = err return end
+            sys.kernel.log("INFO", account.name .. " chose a new password after a reset")
+            sys.kernel.startSession(sys.users.get(account.name))
+        end
+        pass.onEnter = function() form:setFocus(again) end
+        again.onEnter = go
+        form:add(ui.button({ x = px + pw - 13, y = py + 10, w = 11, text = "Continue", bg = colors.blue, fg = colors.white, onClick = go }))
+        form:setFocus(pass)
+    end)
+end
+
+-- Signed in: straight to the desktop, or to choosing a new password after a reset.
+local function signedIn(account)
+    if account.mustChange then return L.newPassword(account) end
+    sys.kernel.startSession(account)
 end
 
 ------------------------------------------------------------------ sign in: profiles
@@ -230,6 +266,9 @@ local function showProfiles()
                 if x >= s.x and x < s.x + tileW and y >= s.y and y < s.y + 5 then
                     -- the guest tile signs straight in: no password
                     if s.name == "guest" and sys.kernel.startGuest() then return end
+                    -- no password on this account: a tap signs in
+                    local account = sys.users.get(s.name)
+                    if account and account.noPassword then return signedIn(account) end
                     chosen = s.name
                     msg.text = ""
                     pass:set("")
@@ -244,7 +283,7 @@ local function showProfiles()
         local function signIn()
             if not chosen then return end
             local account = sys.users.verify(chosen, pass.value)
-            if account then sys.kernel.startSession(account) else failed(chosen, pass, msg, form, "That password isn't right") end
+            if account then signedIn(account) else failed(chosen, pass, msg, form, "That password isn't right") end
         end
         pass, msg = passwordRow(form, W, passY, signIn)
         if not chosen then msg.text = "Choose your account" end
@@ -265,7 +304,7 @@ local function showText()
             local name = trim(user.value):lower()
             if name == "guest" and pass.value == "" and sys.kernel.startGuest() then return end
             local account = sys.users.verify(name, pass.value)
-            if account then sys.kernel.startSession(account) else failed(name, pass, msg, form, "Wrong username or password") end
+            if account then signedIn(account) else failed(name, pass, msg, form, "Wrong username or password") end
         end
         user.onEnter = function() form:setFocus(pass) end
         pass.onEnter = signIn
@@ -298,11 +337,13 @@ function L.lock()
             t.setTextColour(colors.white)
             t.write(text)
         end)
-        if K.session.guest then -- no password to ask for
-            form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 5, text = " Unlock ", bg = theme.start, fg = colors.white,
+        local me = not K.session.guest and sys.users.get(name)
+        if K.session.guest or (me and me.noPassword) then -- no password to ask for
+            local unlockBtn = form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 5, text = " Unlock ", bg = theme.start, fg = colors.white,
                 onClick = function() sys.wm.overlay = nil sys.wm.invalidate() end }))
             form:add(ui.button({ x = math.floor((W - 10) / 2) + 1, y = top + 7, text = "Sign out", bg = colors.gray, fg = colors.white,
                 onClick = function() K.power("logoff") end }))
+            form:setFocus(unlockBtn) -- Enter unlocks, not the Restart button
             return
         end
         local pass, msg

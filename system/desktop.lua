@@ -508,6 +508,7 @@ local function menuRow(it, w, selected)
     local text = (selected and " \16" or "  ") .. it.text
     if selected then fg = hexOf(theme.select) end
     if it.group then text = text .. (" "):rep(w - #text - 2) .. "\16 " end
+    if #text > w then text = text:sub(1, w) end -- never wider than the menu
     return text .. (" "):rep(w - #text), fg:rep(w), bg:rep(w)
 end
 
@@ -685,7 +686,9 @@ local function openMenu()
         local g = items[i]
         local fsel = 0
         local fh = #g.items
-        local fly = { x = MENU_W + 1, w = FLY_W, h = fh, group = i }
+        local fw = FLY_W -- wide enough for the longest name in it
+        for _, it in ipairs(g.items) do fw = math.max(fw, #it.text + 3) end
+        local fly = { x = MENU_W + 1, w = fw, h = fh, group = i }
         fly.y = math.min(menuY + i + 1, H - fh + 1) -- line up with the group's row, but stay above the taskbar
         local function run(j)
             local it = g.items[j]
@@ -694,7 +697,7 @@ local function openMenu()
                 it.action()
             end
         end
-        fly.row = function(j) return menuRow(g.items[j], FLY_W, j == fsel) end
+        fly.row = function(j) return menuRow(g.items[j], fw, j == fsel) end
         fly.click = function(button, x, y)
             local it = g.items[y]
             if button == 2 and it and it.id then

@@ -4,7 +4,6 @@
 local ui = require("ui")
 local installer = require("installer")
 local t = term.current()
-local _, admin = phoenix.user()
 local form = ui.form(t)
 
 local apps, loadErr = nil, nil   -- the store's list
@@ -62,12 +61,39 @@ local function updateCount()
 end
 
 ------------------------------------------------------------------ actions
+-- An app's licence, if its listing has one: eula = "phoenix" (the Phoenix Software
+-- licence), a link to a text file, or the text itself.
+local function licence(app)
+    local e = app.eula
+    if type(e) ~= "string" or e == "" then return nil end
+    if e == "phoenix" then return (phoenix.eula()) end
+    if e:match("^https?://") then
+        local res = http.get(e)
+        if not res then return false end
+        local text = res.readAll()
+        res.close()
+        return text
+    end
+    return e
+end
+
 local function install(app)
-    if not admin then
-        ui.message(t, "Ember Store", "Only administrators can install apps. Ask an admin to install " .. app.name .. ".")
+    if busy then return end
+    -- Standard users: an administrator signs off first, before any licence.
+    if not phoenix.isAdmin() and not phoenix.elevate("install " .. app.name) then
+        status = "Only administrators can install apps."
         return
     end
-    if busy then return end
+    -- New installs show the app's licence first, if it has one.
+    if not installed[app.id] then
+        local text = licence(app)
+        if text == false then status = "Couldn't load the licence for " .. app.name .. "." return end
+        if text and ui.document(t, app.name .. " licence", text, { "I agree", "Decline" }) ~= 1 then
+            status = app.name .. " wasn't installed: the licence wasn't agreed to."
+            return
+        end
+        form:draw()
+    end
     busy = true
     local updating = installed[app.id] ~= nil
     local id, err = installer.installApp(app, function(done, total, file)
@@ -86,7 +112,6 @@ end
 local function remove(app)
     local have = installed[app.id]
     if not have then return end
-    if not admin then ui.message(t, "Ember Store", "Only administrators can remove apps.") return end
     if ui.message(t, "Remove " .. app.name, "Remove " .. app.name .. " from this computer?", { "Remove", "Cancel" }) == 1 then
         local ok, err = installer.uninstall(have.id)
         status = ok and (app.name .. " removed.") or err

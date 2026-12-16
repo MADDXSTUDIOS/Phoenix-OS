@@ -41,6 +41,36 @@ K.can = can
 
 local function denied(path) return "/" .. combine(path, "") .. ": Access denied" end
 
+------------------------------------------------------------------ boot guard
+-- The files that decide how this computer starts. Standard users can't touch them
+-- at all; an administrator's programs have to ask first (Allow / Block), so a
+-- script can't quietly take over the next boot. Phoenix's own updater is trusted.
+local function protected(path)
+    if type(path) ~= "string" then return false end
+    path = combine(path, ""):lower()
+    if path == "" then return true end -- the whole disk
+    if path == "startup.lua" or path == ".settings" then return true end
+    local top = path:match("^([^/]+)")
+    return top == "startup" or top == "system" or top == "lib" or top == "apps"
+end
+K.protected = protected
+
+-- May process p write to path? Asks the person when it has to.
+local function guardWrite(p, path)
+    if not p or p.system or p.sysTrust or not protected(path) then return true end
+    local d = p.sysDecision
+    if d and d.run == K.runId(p) then return d.ok end
+    return K.askSystemWrite(p, path)
+end
+
+-- Which program run inside process p is going on (Shell runs programs in its own process).
+function K.runId(p)
+    local ctl = p.shellCtl
+    return ctl and ctl.runId and ctl.runId() or 0
+end
+
+local function blocked(path) return "/" .. combine(path, "") .. ": Blocked by Phoenix Security" end
+
 -- Run kernel code with full rights, whichever process happens to be calling.
 local function privileged(fn, ...)
     local saved = K.current
@@ -79,6 +109,7 @@ local function patchFs()
     local function guard(name, write)
         realfs[name] = function(path, ...)
             if not can(K.current, path, write) then error(denied(path), 2) end
+            if write and not guardWrite(K.current, path) then error(blocked(path), 2) end
             return o[name](path, ...)
         end
     end
@@ -108,6 +139,7 @@ local function patchFs()
             if not can(p, path, false) or (not plain and not can(p, path, true)) then
                 return nil, denied(path)
             end
+            if not plain and not guardWrite(p, path) then return nil, blocked(path) end
         end
         return o.open(path, mode)
     end
@@ -115,12 +147,15 @@ local function patchFs()
         local p = K.current
         if not can(p, from, true) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
+        if not guardWrite(p, from) then error(blocked(from), 2) end
+        if not guardWrite(p, to) then error(blocked(to), 2) end
         return o.move(from, to)
     end
     realfs.copy = function(from, to)
         local p = K.current
         if not can(p, from, false) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
+        if not guardWrite(p, to) then error(blocked(to), 2) end
         return o.copy(from, to)
     end
     if o.find then
@@ -550,6 +585,174 @@ function K.spawn(o)
     return p.pid
 end
 
+-- Show a system dialog for process p and wait (inside p) until it's answered.
+-- build(form, w, h, finish) fills the dialog; finish(value) closes it and becomes
+-- the result. Closing the window gives nil. One dialog at a time across the system.
+function K.modal(p, window, build, stillNeeded)
+    if coroutine.running() ~= p.co or not K.session then return nil end
+    while K.modalBusy do
+        cyield()
+        if stillNeeded and not stillNeeded() then return nil, "skip" end
+    end
+    K.modalBusy = true
+    local answer, answered
+    local ui = sys.ui
+    local pid = privileged(K.spawn, {
+        name = "Phoenix Security", system = true,
+        window = { title = window.title or "Phoenix Security", w = window.w or 40, h = window.h or 12, resizable = false },
+        fn = function()
+            local t = term.current()
+            local w, h = t.getSize()
+            local form = ui.form(t)
+            local function finish(v)
+                answer, answered = v, true
+                form.done = true
+                orig.os.queueEvent("phoenix_event", p.pid, "phoenix_modal")
+            end
+            build(form, w, h, finish, t)
+            ui.run(form)
+        end,
+    })
+    local dialog = K.procs[pid]
+    while not answered and dialog and dialog.status == "alive" do cyield() end
+    K.modalBusy = false
+    return answer
+end
+
+-- Who's asking, for dialogs: the program's name, or "script.lua (in Shell)".
+local function asker(p)
+    local who = p.name or "A program"
+    local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
+    -- (an app's own main.lua is the app itself, not a program run inside it)
+    if type(prog) == "string" and combine(prog, "") ~= combine(p.path or "", "") then
+        who = combine(prog, ""):match("([^/]+)$") .. " (in " .. who .. ")"
+    end
+    return who
+end
+
+-- Ask whether process p may change a protected system file. The program waits here
+-- until the person answers. The answer lasts for the rest of that run of the program,
+-- so one writing lots of files only asks once; running it again asks again.
+function K.askSystemWrite(p, path)
+    local run = K.runId(p)
+    local function decided()
+        local d = p.sysDecision
+        return d and d.run == run and d
+    end
+    local shown = "/" .. combine(path, "")
+    local ui = sys.ui
+    local who = asker(p)
+    local head = ui.wrap(who .. " wants to change a system file:", 34)
+    local tail = ui.wrap("This decides how the computer starts. Only allow it if you trust the program.", 34)
+    local answer, why = K.modal(p, { w = 40, h = #head + #tail + 9 }, function(form, w, h, finish)
+        local y = 2
+        for _, l in ipairs(head) do form:add(ui.label({ x = 3, y = y, text = l })) y = y + 1 end
+        form:add(ui.label({ x = 3, y = y + 1, text = ui.fit(shown, w - 4), fg = colors.orange }))
+        y = y + 3
+        for _, l in ipairs(tail) do form:add(ui.label({ x = 3, y = y, text = l, fg = colors.gray })) y = y + 1 end
+        -- Block is added first so it has the keyboard: Enter means no.
+        form:add(ui.button({
+            x = w - 10, y = h - 1, w = 9, text = "Block",
+            bg = colors.blue, fg = colors.white, onClick = function() finish(false) end,
+        }))
+        form:add(ui.button({ x = w - 20, y = h - 1, w = 9, text = "Allow", onClick = function() finish(true) end }))
+    end, function() return not decided() end)
+    if why == "skip" then return decided().ok end
+    local ok = answer == true -- closing the box counts as Block
+    p.sysDecision = { run = run, ok = ok }
+    K.log(ok and "WARN" or "INFO", (ok and "Allowed " or "Blocked ") .. who .. " (" .. p.user .. ") changing " .. shown)
+    return ok
+end
+
+-- User Account Control: a standard user's program asks for administrator rights.
+-- An administrator types their name and password; if it's right, that program (and
+-- anything it starts) runs as an administrator until it closes. Admin programs still
+-- get the boot guard's Allow / Block for system files.
+local MAX_TRIES = 3
+function K.elevate(p, reason)
+    if p.admin or p.system then return true end
+    if p.noElevate then return false, "Administrator rights were refused" end
+    local ui = sys.ui
+    local who = asker(p)
+    local head = ui.wrap(who .. " needs an administrator to:", 34)
+    reason = type(reason) == "string" and reason ~= "" and reason or "make changes to this computer"
+    local what = ui.wrap(reason, 34)
+    while #what > 3 do what[#what] = nil end
+    local admins = privileged(function()
+        local out = {}
+        for _, u in ipairs(sys.users.list()) do if u.admin then out[#out + 1] = u.name end end
+        return out
+    end)
+    local tries = 0
+    local result = K.modal(p, { title = "Administrator needed", w = 40, h = #head + #what + 12 }, function(form, w, h, finish)
+        local y = 2
+        for _, l in ipairs(head) do form:add(ui.label({ x = 3, y = y, text = l })) y = y + 1 end
+        y = y + 1
+        for _, l in ipairs(what) do form:add(ui.label({ x = 3, y = y, text = l, fg = colors.orange })) y = y + 1 end
+        y = y + 1
+        form:add(ui.label({ x = 3, y = y, text = "Admin", fg = colors.gray }))
+        local name = form:add(ui.input({ x = 13, y = y, w = w - 15, value = #admins == 1 and admins[1] or "" }))
+        form:add(ui.label({ x = 3, y = y + 2, text = "Password", fg = colors.gray }))
+        local pass = form:add(ui.input({ x = 13, y = y + 2, w = w - 15, mask = "\7" }))
+        local msg = form:add(ui.label({ x = 3, y = y + 3, w = w - 4, text = "", fg = colors.red }))
+        local function go()
+            local n = (name.value or ""):lower():gsub("%s", "")
+            local u = privileged(sys.users.verify, n, pass.value)
+            if u and u.admin then
+                finish(n)
+                return
+            end
+            tries = tries + 1
+            K.log("WARN", "Failed administrator sign-off for " .. who .. " (" .. p.user .. ") as " .. n)
+            if tries >= MAX_TRIES then finish(false) return end
+            msg.text = u and (n .. " isn't an administrator") or "That name or password isn't right"
+            pass:set("")
+            form:setFocus(pass)
+        end
+        name.onEnter = function() form:setFocus(pass) end
+        pass.onEnter = go
+        form:add(ui.button({ x = w - 10, y = h - 1, w = 9, text = "Yes", bg = colors.blue, fg = colors.white, onClick = go }))
+        form:add(ui.button({ x = w - 20, y = h - 1, w = 9, text = "No", onClick = function() finish(false) end }))
+        form:setFocus(#admins == 1 and pass or name)
+    end)
+    if type(result) ~= "string" then
+        if result == false and tries >= MAX_TRIES then p.noElevate = true end
+        return false, "Administrator rights were refused"
+    end
+    p.admin, p.elevatedBy = true, result
+    K.log("WARN", result .. " gave administrator rights to " .. who .. " (" .. p.user .. ") to " .. reason)
+    return true
+end
+
+-- Phoenix's own updater. It only installs from the official repository: the file
+-- list is downloaded again here rather than taken from the caller, and writing is
+-- trusted only while no other code can run (there are no waits while writing).
+local OFFICIAL = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/"
+function K.installUpdate(p, info, progress)
+    if not (p.admin or p.system) then return nil, "Only administrators can install updates" end
+    if type(info) ~= "table" or type(info.base) ~= "string" or info.base:sub(1, #OFFICIAL) ~= OFFICIAL
+        or info.base:find("..", 1, true) or not info.base:match("/$") then
+        return nil, "Updates can only come from the Phoenix OS repository"
+    end
+    local okU, U = pcall(privileged, dofile, "/lib/update.lua")
+    if not okU then return nil, "The updater is missing" end
+    local res = http.get(info.base .. "manifest.txt")
+    if not res then return nil, "Couldn't reach the update server" end
+    local text = res.readAll()
+    res.close()
+    local m = U.parse(text)
+    if #m.files == 0 then return nil, "The update file list is empty" end
+    local real = { base = info.base, manifest = text, files = m.files, current = U.installed() }
+    local cb = type(progress) == "function" and function(...) pcall(progress, ...) end or nil
+    local got, err = U.download(real, cb)
+    if not got then return nil, err end
+    p.sysTrust = true
+    local ok, r1, r2 = pcall(U.apply, real, got)
+    p.sysTrust = nil
+    if not ok then return nil, r1 end
+    return r1, r2
+end
+
 function K.list()
     local out = {}
     for _, p in pairs(K.procs) do out[#out + 1] = p end
@@ -604,7 +807,8 @@ function K.launchApp(id, args)
     end
     return K.spawn({
         path = app.dir .. "/main.lua", name = app.name, app = id, args = args,
-        window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised },
+        window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
+            resizable = app.resizable },
     })
 end
 
@@ -613,7 +817,7 @@ end
 -- /etc/filetypes.cfg can add to or change this: { lua = "viewer", nfp = "paint" }
 K.fileTypes = {
     txt = "viewer", md = "viewer", log = "viewer", cfg = "viewer", lua = "viewer",
-    json = "viewer", csv = "viewer", ini = "viewer", nfp = "viewer",
+    json = "viewer", csv = "viewer", ini = "viewer", nfp = "paint",
 }
 
 local function fileType(path)
@@ -700,6 +904,18 @@ function K.setSetting(key, value)
     if key == "display.big" then sys.wm.resize() else sys.desktop.refresh() end
 end
 
+-- The installed build (the start of the hash in /system/manifest.txt), or nil.
+function K.build()
+    return privileged(function()
+        local f = orig.fs.open("/system/manifest.txt", "r")
+        if not f then return nil end
+        local text = f.readAll() or ""
+        f.close()
+        local b = text:match("#%s*build%s*=%s*(%S+)")
+        return b and b:sub(1, 7)
+    end)
+end
+
 ------------------------------------------------------------------ the API programs see as `phoenix`
 function K.hostname()
     return orig.os.getComputerLabel() or ("computer-" .. orig.os.getComputerID())
@@ -770,6 +986,22 @@ function K.makeApi(p)
         return out
     end
     -- Look for added or removed programs in /apps and /opt again.
+    function A.installUpdate(info, progress) return K.installUpdate(p, info, progress) end
+    -- Ask for administrator rights (an admin signs it off). True if this program has them now.
+    function A.elevate(reason) return K.elevate(p, reason) end
+    function A.isAdmin() return p.admin == true or p.system == true end
+    -- The Phoenix Software licence: text, version (anyone can read it).
+    function A.eula()
+        return privileged(function()
+            local f = orig.fs.open("/system/eula.txt", "r")
+            if not f then return nil end
+            local text = f.readAll() or ""
+            f.close()
+            local v = text:match("^#%s*version%s*=%s*(%S+)") or "1"
+            return (text:gsub("^#[^\n]*\n", "")), v
+        end)
+    end
+
     function A.rescanApps()
         K.scanApps()
         sys.desktop.refresh()
@@ -804,7 +1036,8 @@ function K.makeApi(p)
             if ok then K.log("INFO", p.user .. " removed user " .. name) end
             return ok, err
         end,
-        -- Anyone can change their own password with the old one; administrators can reset anyone's.
+        -- Anyone can change their own password with the old one ("" if they have none);
+        -- administrators can set anyone's. "" as the new password means no password.
         setPassword = function(name, new, old)
             if name ~= p.user and not isAdmin() then return false, "Administrator rights needed" end
             if name == p.user and not privileged(sys.users.verify, name, old) then
@@ -812,6 +1045,14 @@ function K.makeApi(p)
             end
             local ok, err = privileged(sys.users.setPassword, name, new)
             if ok then K.log("INFO", p.user .. " changed the password for " .. name) end
+            return ok, err
+        end,
+        -- Administrators: clear someone's password so they pick a new one at their next sign-in.
+        resetPassword = function(name)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            if name == p.user then return false, "Use Password to change your own" end
+            local ok, err = privileged(sys.users.resetPassword, name)
+            if ok then K.log("WARN", p.user .. " reset the password for " .. name) end
             return ok, err
         end,
     }
@@ -837,7 +1078,7 @@ function K.makeApi(p)
                 version = sys.version, edition = sys.edition, id = orig.os.getComputerID(),
                 label = orig.os.getComputerLabel(), host = _HOST, width = w, height = h,
                 uptime = orig.os.clock(), free = orig.fs.getFreeSpace("/"), capacity = orig.fs.getCapacity("/"),
-                booted = K.booted,
+                booted = K.booted, build = K.build(),
             }
         end,
         setLabel = function(label)

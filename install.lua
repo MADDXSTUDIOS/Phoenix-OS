@@ -3,7 +3,8 @@
 -- (main's installer hands over to this one). The computer then keeps updating
 -- from the branch it was installed from.
 --
--- Shows a full-screen installer: confirm, download with a progress bar, then
+-- Shows a full-screen installer: confirm, the licence (I agree / Decline), download
+-- with a progress bar, then
 -- restart into Phoenix OS. Accounts, settings and user files (/etc, /usr) are kept.
 local REPO = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/"
 local branch = ... or "main"
@@ -164,7 +165,78 @@ while true do
     end
 end
 
------------------------------------------------------------------- 3. download
+------------------------------------------------------------------ 3. licence
+-- The Phoenix Software licence: read it, then I agree or Decline.
+local function wrap(text, width)
+    local out = {}
+    for para in (text:gsub("\r\n", "\n") .. "\n"):gmatch("(.-)\n") do
+        if para == "" then out[#out + 1] = "" else
+            local line = ""
+            for word in para:gmatch("%S+") do
+                if #line == 0 then line = word
+                elseif #line + 1 + #word <= width then line = line .. " " .. word
+                else out[#out + 1] = line line = word end
+                while #line > width do out[#out + 1] = line:sub(1, width) line = line:sub(width + 1) end
+            end
+            out[#out + 1] = line
+        end
+    end
+    return out
+end
+
+local eula = fetch("system/eula.txt")
+if not eula then return fail("Couldn't get the licence", "system/eula.txt is missing on GitHub.") end
+local eulaVersion = eula:match("^#%s*version%s*=%s*(%S+)") or "1"
+eula = eula:gsub("^#[^\n]*\n", "")
+
+do
+    local BW = math.min(W - 4, 48)
+    local BX = math.floor((W - BW) / 2) + 1
+    local Y1, Y2 = TOP + 5, H - 3
+    local lines = wrap(eula, BW - 4)
+    local rows = Y2 - Y1 + 1
+    local top = 0
+    local agree, decline, up, down
+    local function draw()
+        page()
+        at(BX, Y1 - 1, (" Licence agreement" .. (" "):rep(BW)):sub(1, BW), C.white, C.blue)
+        for i = 1, rows do
+            local l = lines[top + i] or ""
+            at(BX, Y1 + i - 1, " " .. l .. (" "):rep(BW - 3 - #l), C.black, C.white)
+            at(BX + BW - 2, Y1 + i - 1, "  ", C.black, C.lightGray)
+        end
+        up = { x1 = BX + BW - 2, x2 = BX + BW - 1, y = Y1 }
+        down = { x1 = BX + BW - 2, x2 = BX + BW - 1, y = Y2 }
+        at(up.x1, Y1, " \30", C.black, C.lightGray)
+        at(down.x1, Y2, " \31", C.black, C.lightGray)
+        term.setBackgroundColour(C.cyan)
+        local last = top + rows >= #lines
+        centre(Y2 + 1, last and "Using Phoenix software means you agree." or "Scroll to read it all.", C.lightBlue, C.cyan)
+        agree = button(BX + BW - 23, H - 1, "I agree", true)
+        decline = button(BX + BW - 11, H - 1, "Decline", false)
+    end
+    local function scroll(n)
+        top = math.max(0, math.min(math.max(0, #lines - rows), top + n))
+        draw()
+    end
+    draw()
+    while true do
+        local ev, a, b, c = os.pullEvent()
+        if ev == "mouse_scroll" then scroll(a * 2)
+        elseif ev == "key" and (a == keys.down or a == keys.pageDown) then scroll(a == keys.down and 1 or rows - 1)
+        elseif ev == "key" and (a == keys.up or a == keys.pageUp) then scroll(a == keys.up and -1 or 1 - rows)
+        elseif ev == "mouse_click" and hit(up, b, c) then scroll(1 - rows)
+        elseif ev == "mouse_click" and hit(down, b, c) then scroll(rows - 1)
+        elseif (ev == "key" and a == keys.enter) or (ev == "mouse_click" and hit(agree, b, c)) then break
+        elseif (ev == "key" and a == keys.escape) or (ev == "mouse_click" and hit(decline, b, c)) then
+            resetScreen()
+            print("You need to agree to the licence to use Phoenix OS. Nothing was installed.")
+            return
+        end
+    end
+end
+
+------------------------------------------------------------------ 4. download
 page((installed and "Reinstalling" or "Installing") .. " Phoenix OS " .. version)
 
 local function progress(done, label)
@@ -205,7 +277,13 @@ if not branch:match("^https?://") then
     f.close()
 end
 
------------------------------------------------------------------- 4. done
+-- Note that the licence was agreed to, and which version.
+fs.makeDir("etc")
+f = fs.open("etc/eula.cfg", "w")
+f.write(textutils.serialize({ version = eulaVersion, agreed = os.epoch("utc") }))
+f.close()
+
+------------------------------------------------------------------ 5. done
 bar(TOP + 8, 1, C.lime)
 term.setCursorPos(1, TOP + 11)
 term.clearLine()

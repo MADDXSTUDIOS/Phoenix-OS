@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.2.3-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.0-dev**.
 
 ## What's in it
 
@@ -11,6 +11,8 @@ A Windows-style desktop operating system for CC:Tweaked advanced computers
   102x38): taller taskbar, bigger icons, roomier windows. Settings > Personalise.
 - **Files** with cut/copy/paste, rename, shortcuts and a Recycle Bin.
 - **Editor** and **Text Viewer**, **Shell**, **Tasks**, **Settings**, user accounts.
+- **Calculator** and **Paint** (saves `.nfp`, the same as CraftOS's `paint`); Settings > About for
+  the version, system details and the licence.
 - **Ember Store** for installing apps (the list lives in
   [EmberStorePhoenixOS](https://github.com/MADDXSTUDIOS/EmberStorePhoenixOS)), and
   **Add Program** for anything on Pastebin or a link.
@@ -79,6 +81,18 @@ A standard (non-advanced) computer, turtle or pocket computer shows a
 - **Permissions:** standard users can read `/rom`, `/apps`, `/opt`, `/lib`; read and write their
   own `/usr/<name>`, `/tmp` and floppy disks; and can't see `/system`, `/etc` or other users' folders.
   Administrators can do everything.
+- **Phoenix Security (boot guard):** even for administrators, a program that tries to change
+  `startup.lua`, `/startup`, `/.settings`, `/system`, `/lib` or `/apps` gets an Allow / Block prompt
+  first. The answer lasts for that run of the program. Phoenix's own updater is trusted, and only
+  installs from this repository. Decisions go in the event log.
+- **User Account Control:** when a standard user (or guest) does something that needs an
+  administrator, such as installing from Ember Store, Add Program, Settings' Unlock settings or
+  `elevate` in the Shell, an administrator types their name and password. That program then runs
+  as an administrator until it's closed. Three wrong passwords and it stops asking.
+- **Passwords:** an account can have no password (it signs in with a tap). An administrator can
+  reset someone's password from Settings > Users; they choose a new one at their next sign-in.
+- **Licence:** the Phoenix Software licence (`system/eula.txt`) is agreed to in the installer,
+  can be read in Settings > About, and Ember Store apps can show their own (`eula` in apps.cfg).
 - **Apps:** Files, Shell, Editor, Settings (system info, desktop colour, clock, users and passwords),
   Tasks (running programs, end task).
 - **CraftOS programs** (`ls`, `edit`, `lua`, `wget`, `pastebin`...) run unchanged in the Shell.

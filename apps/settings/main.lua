@@ -1,14 +1,21 @@
--- Settings: system information, how the desktop looks, and user accounts.
+-- Settings: About (version and system information), how the desktop looks, user
+-- accounts, updates.
 local ui = require("ui")
 local t = term.current()
 local user, admin = phoenix.user()
 local form = ui.form(t)
-local pages = { "System", "Personalise", "Users", "Updates" }
+local pages = { "Personalise", "Users", "Updates" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
 if periphemu and phoenix.dev then pages[#pages + 1] = "Devices" end
+pages[#pages + 1] = "About" -- always last
+local function pageOf(name)
+    for i, n in ipairs(pages) do if n == name then return i end end
+    return 1
+end
 local page = 1
-local startWith = ... -- "update": opened from the update notification
-if startWith == "update" then page = 4 end
+local startWith = ... -- "update": opened from the update notification; "about": the About page
+if startWith == "update" then page = pageOf("Updates") end
+if startWith == "about" then page = pageOf("About") end
 local NAV = 13
 local rebuild
 
@@ -31,23 +38,69 @@ end
 
 local build = {}
 
+-- Standard users: an administrator signs off with their password (User Account
+-- Control), and then this Settings window can change everything.
+local function unlockButton(x, y)
+    form:add(ui.button({ x = x, y = y, text = "Unlock settings", onClick = function()
+        if phoenix.elevate("change settings for this computer") then
+            admin = true
+            rebuild()
+        end
+    end }))
+end
+
+-- The Phoenix Software licence, to read any time.
+local function showLicence()
+    local text = phoenix.eula()
+    ui.document(t, "Licence agreement", text or "The licence file is missing.")
+end
+
+-- About: the Phoenix logo and version, this computer's basics, its name, and the licence.
+local LOGO = {
+    { "\128\128\159\148\128\128", "111011", "110111" },
+    { "\128\151\128\128\144\128", "110001", "100011" },
+    { "\143\143\143\143\143\143", "110011", "000000" },
+}
 build[1] = function(x, w)
     local i = phoenix.system.info()
-    heading(x, "System")
+    form:add({
+        x = x, y = 2, w = w, h = 3, hit = function() return false end,
+        draw = function(_, tt)
+            for r, row in ipairs(LOGO) do
+                tt.setCursorPos(x, 1 + r)
+                tt.blit(row[1], row[2], row[3])
+            end
+            tt.setBackgroundColour(colors.white)
+            tt.setCursorPos(x + 8, 2)
+            tt.setTextColour(colors.blue)
+            tt.write("Phoenix ")
+            tt.setTextColour(colors.orange)
+            tt.write("OS")
+            tt.setTextColour(colors.black)
+            tt.setCursorPos(x + 8, 3)
+            tt.write(ui.fit(i.edition .. " " .. i.version, w - 8))
+            tt.setTextColour(colors.gray)
+            tt.setCursorPos(x + 8, 4)
+            tt.write(ui.fit(i.build and ("Build " .. i.build) or "\169 Phoenix Software", w - 8))
+        end,
+    })
+    local cc = tostring(i.host or ""):match("ComputerCraft ([%w%.%-]+)")
     local rows = {
-        { "Edition", i.edition .. " " .. i.version },
         { "Computer", "#" .. i.id .. "  " .. (i.label or "(no name)") },
+        { "Runs on", cc and ("CC " .. cc) or tostring(i.host) },
         { "Screen", i.width .. " x " .. i.height },
         { "Storage", human(i.free) .. " free of " .. human(i.capacity) },
         { "Uptime", uptime(i.uptime) },
         { "User", user .. (admin and " (admin)" or "") },
     }
     for n, row in ipairs(rows) do
-        form:add(ui.label({ x = x, y = 3 + n, text = row[1], fg = colors.gray }))
-        form:add(ui.label({ x = x + 10, y = 3 + n, w = w - 10, text = row[2] }))
+        form:add(ui.label({ x = x, y = 5 + n, text = row[1], fg = colors.gray }))
+        form:add(ui.label({ x = x + 10, y = 5 + n, w = w - 10, text = row[2] }))
     end
+    form:add(ui.button({ x = x + 18, y = 13, text = "Licence", onClick = showLicence }))
+    if not admin then unlockButton(x, 13) end
     if admin then
-        form:add(ui.button({ x = x, y = 11, text = "Rename computer", onClick = function()
+        form:add(ui.button({ x = x, y = 13, text = "Rename computer", onClick = function()
             local name = ui.prompt(t, "Rename computer", "Computer name:", i.label or "")
             if name then
                 local ok, err = phoenix.system.setLabel(name:match("%S") and name or nil)
@@ -83,7 +136,8 @@ build[5] = function(x, w, h)
         rebuild()
     end
     if not admin then
-        form:add(ui.label({ x = x, y = 11, w = w, text = "Administrators can add devices.", fg = colors.gray }))
+        form:add(ui.label({ x = x, y = 10, w = w, text = "Administrators can add devices.", fg = colors.gray }))
+        unlockButton(x, 11)
         return
     end
     form:add(ui.label({ x = x, y = 10, text = "Pick a side, then:", fg = colors.gray }))
@@ -169,29 +223,48 @@ build[3] = function(x, w, h)
     heading(x, "Users")
     local users = phoenix.users.list()
     local items = {}
+    local me
     for _, u in ipairs(users) do
-        items[#items + 1] = " " .. u.name .. (u.admin and "  (administrator)" or "")
+        if u.name == user then me = u end
+        local note = u.mustChange and "  (password reset)" or (u.noPassword and "  (no password)" or "")
+        items[#items + 1] = " " .. u.name .. (u.admin and " (admin)" or "") .. note
     end
     local list = form:add(ui.list({ x = x, y = 4, w = w, h = math.max(2, h - (admin and 10 or 7)), items = items, bg = colors.lightGray }))
     local y = h - 1
     form:add(ui.button({ x = x, y = y, text = "Password", onClick = function()
-        local old = ui.prompt(t, "Change password", "Current password:", "", "\7")
-        if not old then return end
-        local new = ui.prompt(t, "Change password", "New password:", "", "\7")
+        -- an administrator with someone else picked resets theirs
+        local picked = users[list.sel]
+        if admin and picked and picked.name ~= user then
+            if ui.message(t, "Reset password", "Reset " .. picked.name .. "'s password? They'll choose a new one the next time they sign in.",
+                { "Reset", "Cancel" }) == 1 then
+                local ok, err = phoenix.users.resetPassword(picked.name)
+                if not ok then ui.message(t, "Settings", err) end
+                rebuild()
+            end
+            return
+        end
+        local old = ""
+        if not (me and me.noPassword) then
+            old = ui.prompt(t, "Change password", "Current password:", "", "\7")
+            if not old then return end
+        end
+        local new = ui.prompt(t, "Change password", "New password (blank for none):", "", "\7")
         if not new then return end
         if ui.prompt(t, "Change password", "New password again:", "", "\7") ~= new then
             ui.message(t, "Settings", "The passwords didn't match.")
             return
         end
         local ok, err = phoenix.users.setPassword(user, new, old)
-        ui.message(t, "Settings", ok and "Password changed." or err)
+        ui.message(t, "Settings", ok and (new == "" and "Password removed. You'll sign in with a tap." or "Password changed.") or err)
+        rebuild()
     end }))
+    if not admin then unlockButton(x + 11, y) end
     if admin then
         form:add(ui.button({ x = x + 11, y = y, text = "Add", onClick = function()
             local name = ui.prompt(t, "Add user", "Username:")
             if not name then return end
             name = name:lower():gsub("%s", "")
-            local pass = ui.prompt(t, "Add user", "Password for " .. name .. ":", "", "\7")
+            local pass = ui.prompt(t, "Add user", "Password for " .. name .. " (blank for none):", "", "\7")
             if not pass then return end
             local makeAdmin = ui.message(t, "Add user", "Make " .. name .. " an administrator?", { "No", "Yes" }) == 2
             local ok, err = phoenix.users.add(name, pass, makeAdmin)
@@ -303,7 +376,7 @@ build[4] = function(x, w, h)
         detail.text = "New: " .. update.describe(found) .. (found.commit and (" [" .. found.commit .. "]") or "")
     end
     if not admin then
-        form:add(ui.label({ x = x, y = h - 1, w = w, text = "Ask an administrator to update.", fg = colors.gray }))
+        unlockButton(x, h - 1)
         return
     end
     form:add(ui.checkbox({
@@ -342,7 +415,7 @@ rebuild = function()
         onSelect = function(_, i)
             if i ~= page then page = i; rebuild() end
         end }))
-    build[page](NAV + 3, w - NAV - 4, h)
+    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5 })[pages[page]]](NAV + 3, w - NAV - 4, h)
     form:setFocus(nav)
 end
 
