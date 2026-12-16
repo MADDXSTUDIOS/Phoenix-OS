@@ -1,4 +1,4 @@
-# id = xmas-2026
+# id = xmas holidays 2026
 # title = Merry Christmas and Happy Holidays!
 # until = 2027-01-02
 Merry Christmas, happy holidays and a happy New Year!
