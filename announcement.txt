@@ -1,6 +1,6 @@
-# id = dev-test-1
-# title = Phoenix OS test message
-# until = 2026-12-31
-This is a test announcement from Phoenix Software.
+# id = xmas-2026
+# title = Merry Christmas!
+# until = 2027-01-02
+Merry Christmas, happy holidays and a happy New Year!
 
-If you can read this, announcements work. Merry Christmas!
+From everyone at Phoenix Software.
