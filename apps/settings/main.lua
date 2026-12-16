@@ -398,12 +398,20 @@ build[4] = function(x, w, h)
         return
     end
     -- how the last background check went
-    local last = phoenix.updateStatus()
-    if last then
-        local mins = math.floor((os.epoch("utc") - last.at) / 60000)
-        local when = mins < 1 and "now" or (mins .. "m ago")
-        form:add(ui.label({ x = x, y = 11, w = w, text = "Checked " .. when .. ": " .. last.text, fg = colors.gray }))
-    end
+    -- worked out each time it's drawn, so it keeps up while the page is open
+    form:add({
+        x = x, y = 11, w = w, h = 1, hit = function() return false end,
+        draw = function(_, tt)
+            local last = phoenix.updateStatus()
+            if not last then return end
+            local mins = math.floor((os.epoch("utc") - last.at) / 60000)
+            local when = mins < 1 and "now" or (mins .. "m ago")
+            tt.setCursorPos(x, 11)
+            tt.setBackgroundColour(colors.white)
+            tt.setTextColour(colors.gray)
+            tt.write(ui.fit("Checked " .. when .. ": " .. last.text, w))
+        end,
+    })
     form:add(ui.checkbox({
         x = x, y = 10, text = "Check automatically",
         value = phoenix.settings.get("update.auto", true) ~= false,
@@ -452,5 +460,10 @@ if startWith == "update" and admin then
     form:draw()
     doCheck()
     doInstall()
+end
+-- redraw every few seconds, so "Checked 2m ago" stays right while Settings is open
+local tick = os.startTimer(5)
+form.onEvent = function(ev, id)
+    if ev == "timer" and id == tick then tick = os.startTimer(5) end
 end
 ui.run(form)

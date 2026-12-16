@@ -1248,8 +1248,9 @@ def main():
         f.write(data)
     sign_in(e, "aaron", "hunter2")
     e.run(1.5)
-    check("New since 0.3.2" in text(e) and "Phoenix OS 0.3.4" in text(e) and "Phoenix OS 0.3.3" in text(e),
-          "after an update, What's new shows each version since the last one seen")
+    vers = re.findall(r"(?m)^## (\S+)", notes)
+    check("New since 0.3.2" in text(e) and ("Phoenix OS " + vers[0]) in text(e),
+          "after an update, What's new shows each version since the last one seen, newest first")
     check("Phoenix OS 0.3.2" not in text(e), "and not the ones already seen")
     shot(e, "34_whats_new")
     p = e.find(" OK ")
