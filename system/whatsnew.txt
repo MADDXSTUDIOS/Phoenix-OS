@@ -1,4 +1,7 @@
-# id = 0.4.0
+# id = 0.4.1
+## 0.4.1
+- Tapping a desktop icon puts a highlight box around it, and Start menu items light up when you tap them, like Windows.
+
 ## 0.4.0
 - Monitors: Settings > Display. Mirror shows this screen on a monitor (tap it like a touchscreen), Extend makes it a second desktop (send windows over with the arrow on their title bar, or drag them off the side), One app shows an app full screen.
 - This Computer: Files now opens on your folders and drives. Floppies show by name with Eject and Rename, music discs can be played, and a popup offers to open a disk when you put one in.

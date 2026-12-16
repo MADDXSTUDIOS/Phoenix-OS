@@ -164,11 +164,12 @@ local function build()
         put(y, x, text, ink:rep(#text), strip:rep(#text))
     end
     -- An icon row, with its see-through parts showing the colour behind each character.
+    local highlight -- while drawing a selected icon: the colour of the box behind it
     local function putIcon(y, x, part)
         local f, b = {}, {}
         for i = 1, #part[1] do
             -- on a picture the icon keeps its own colours (a white page stays white on a white cloud)
-            local under = cellBg(x + i - 1, y)
+            local under = highlight or cellBg(x + i - 1, y)
             local fc, bc = part[2]:sub(i, i), part[3]:sub(i, i)
             if wpBase then
                 -- dark parts that match a dark picture still swap, so a black Shell icon shows on a night sky
@@ -211,16 +212,23 @@ local function build()
         local x, y = 2 + col * sx, 2 + line * sy
         local icon = entry.icon
         local ix = x + math.floor((lw - #(icon[1][1])) / 2)
+        local selected = D.selected == entry.key
+        -- selected: a light blue box behind the whole tile, icon and name, like Windows
+        local box = hexOf(colors.lightBlue)
+        if selected then
+            for r = 0, ih - 1 do put(y + r, x, (" "):rep(lw), box:rep(lw), box:rep(lw)) end
+            highlight = box
+        end
         for i = 1, #icon do
             local part = icon[i]
             if type(part) == "table" then putIcon(y + i - 1, ix, part) end
         end
+        highlight = nil
         local name = entry.name:sub(1, lw)
         local pad = math.floor((lw - #name) / 2)
         local text = (" "):rep(pad) .. name .. (" "):rep(lw - #name - pad)
-        local selected = D.selected == entry.key
         if selected then
-            put(y + ih, x, text, ("0"):rep(lw), hexOf(theme.select):rep(lw))
+            put(y + ih, x, text, ("f"):rep(lw), box:rep(lw))
         elseif wpBase then
             -- on a picture, only the name itself gets a strip behind it
             local trimmed = " " .. name .. " "
@@ -503,13 +511,19 @@ local function menuRow(it, w, selected)
     local bg, fg = hexOf(theme.menu), hexOf(theme.menuText)
     if not it then return (" "):rep(w), fg:rep(w), bg:rep(w) end
     if it.sep then return ("\140"):rep(w), hexOf(colors.lightGray):rep(w), bg:rep(w) end
-    -- The selected item is shown with blue text and a marker rather than a coloured bar:
-    -- CC's text sits at the top of each row, so a bar makes the line below look cramped.
-    local text = (selected and " \16" or "  ") .. it.text
-    if selected then fg = hexOf(theme.select) end
+    -- The selected (or just tapped) item gets a light blue bar, like Windows.
+    local text = "  " .. it.text
+    if selected then fg, bg = hexOf(colors.black), hexOf(colors.lightBlue) end
     if it.group then text = text .. (" "):rep(w - #text - 2) .. "\16 " end
     if #text > w then text = text:sub(1, w) end -- never wider than the menu
     return text .. (" "):rep(w - #text), fg:rep(w), bg:rep(w)
+end
+
+-- Show which item was tapped for a moment, then do it (so a tap visibly lands).
+local FLASH = 0.15
+local function flashThen(fn)
+    sys.wm.dirty = true
+    sys.kernel.after(FLASH, fn)
 end
 
 -- A small menu at x, y in the Start menu's style (used for right-clicks on the desktop).
@@ -524,11 +538,15 @@ local function popupMenu(x, y, items)
     y = math.max(1, math.min(y, D_ - h + 1))
     WM.popup = {
         x = x, y = y, w = w, h = h, close = closeMenu,
-        row = function(i) return menuRow(items[i], w, false) end,
+        row = function(i) return menuRow(items[i], w, i == WM.popup.tapped) end,
         click = function(_, _, row)
             local it = items[row]
-            closeMenu()
-            if it and it.action then it.action() end
+            if not it or it.sep or not it.action then closeMenu() return end
+            WM.popup.tapped = row
+            flashThen(function()
+                closeMenu()
+                it.action()
+            end)
         end,
         key = function(k) if k ~= keys.leftCtrl then closeMenu() end end,
     }
@@ -693,8 +711,11 @@ local function openMenu()
         local function run(j)
             local it = g.items[j]
             if it then
-                closeMenu()
-                it.action()
+                fsel = j
+                flashThen(function()
+                    closeMenu()
+                    it.action()
+                end)
             end
         end
         fly.row = function(j) return menuRow(g.items[j], fw, j == fsel) end
@@ -724,8 +745,11 @@ local function openMenu()
             sel = i
             if menu.flyout and menu.flyout.group == i then closeFlyout() else openFlyout(i) end
         elseif it.action then
-            closeMenu()
-            it.action()
+            sel = i
+            flashThen(function()
+                closeMenu()
+                it.action()
+            end)
         end
     end
     menu = {
