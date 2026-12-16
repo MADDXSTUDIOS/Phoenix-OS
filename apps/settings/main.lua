@@ -4,7 +4,7 @@ local ui = require("ui")
 local t = term.current()
 local user, admin = phoenix.user()
 local form = ui.form(t)
-local pages = { "Personalise", "Users", "Updates" }
+local pages = { "Personalise", "Users", "Updates", "Display" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
 if periphemu and phoenix.dev then pages[#pages + 1] = "Devices" end
 pages[#pages + 1] = "About" -- always last
@@ -143,6 +143,8 @@ build[5] = function(x, w, h)
     form:add(ui.label({ x = x, y = 10, text = "Pick a side, then:", fg = colors.gray }))
     form:add(ui.button({ x = x, y = 11, text = "+ Speaker", onClick = function() add("speaker") end }))
     form:add(ui.button({ x = x + 12, y = 11, text = "+ Modem", onClick = function() add("modem") end }))
+    form:add(ui.button({ x = x, y = 12, text = "+ Monitor", onClick = function() add("monitor") end }))
+    form:add(ui.button({ x = x + 12, y = 12, text = "+ Drive", onClick = function() add("drive") end }))
     form:add(ui.button({ x = x, y = 13, text = "Remove", onClick = function()
         local side = SIDES[list.sel]
         if side and peripheral.isPresent(side) then
@@ -151,6 +153,80 @@ build[5] = function(x, w, h)
             rebuild()
         end
     end }))
+end
+
+-- Display: what each attached monitor is used for (Off / Mirror / Extend / App).
+local MODES = { "off", "mirror", "extend", "app" }
+local MODE_NAME = { off = "Off", mirror = "Mirror", extend = "Extend", app = "One app" }
+local MODE_TEXT = {
+    off = "Not used.",
+    mirror = "Shows this screen. Tap it like a touchscreen.",
+    extend = "A second desktop. Send windows there with the arrow on their title bar.",
+    app = "Shows one app full screen.",
+}
+local displaySel
+build[6] = function(x, w, h)
+    heading(x, "Display")
+    local mons = phoenix.display.get()
+    if #mons == 0 then
+        form:add(ui.label({ x = x, y = 4, w = w, text = "No monitors attached.", fg = colors.gray }))
+        local lines = ui.wrap("Put an Advanced Monitor next to the computer and it shows up here.", w)
+        for i, l in ipairs(lines) do form:add(ui.label({ x = x, y = 5 + i, w = w, text = l, fg = colors.gray })) end
+        return
+    end
+    local items = {}
+    for _, m in ipairs(mons) do
+        local name = m.side .. (" "):rep(math.max(1, 8 - #m.side)) .. (m.colour and MODE_NAME[m.mode] or "Not colour")
+        if m.mode == "extend" then name = name .. " (" .. m.pos .. ")" end
+        items[#items + 1] = { text = " " .. name, fg = m.colour and colors.black or colors.gray }
+    end
+    displaySel = math.min(displaySel or 1, #mons)
+    local lh = math.min(#mons, 3)
+    local list = form:add(ui.list({ x = x, y = 4, w = w, h = lh, items = items, bg = colors.lightGray, sel = displaySel,
+        onSelect = function(_, i) displaySel = i; rebuild() end }))
+    local m = mons[displaySel]
+    local y = 4 + lh + 1
+    if not m.colour then
+        form:add(ui.label({ x = x, y = y, w = w, text = "Phoenix needs an Advanced Monitor.", fg = colors.gray }))
+        return
+    end
+    for i, l in ipairs(ui.wrap(MODE_TEXT[m.mode], w)) do
+        if i <= 2 then form:add(ui.label({ x = x, y = y + i - 1, w = w, text = l, fg = colors.gray })) end
+    end
+    if not admin then
+        unlockButton(x, h - 1)
+        return
+    end
+    local function set(c)
+        local ok, err = phoenix.display.set(m.side, c)
+        if not ok then ui.message(t, "Settings", err) end
+        rebuild()
+    end
+    -- tap to step through the choices (big targets for touch screens)
+    form:add(ui.button({ x = x, y = h - 1, text = "Use: " .. MODE_NAME[m.mode], onClick = function()
+        local i = 1
+        for n, mode in ipairs(MODES) do if mode == m.mode then i = n end end
+        local nextMode = MODES[i % #MODES + 1]
+        local app = m.app
+        if nextMode == "app" and not app then app = "calc" end
+        set({ mode = nextMode, pos = m.pos, app = app })
+    end }))
+    if m.mode == "extend" then
+        form:add(ui.button({ x = x, y = h - 3, text = "Side: " .. (m.pos == "left" and "Left" or "Right"), onClick = function()
+            set({ mode = m.mode, pos = m.pos == "left" and "right" or "left", app = m.app })
+        end }))
+    elseif m.mode == "app" then
+        local apps = {}
+        for _, a in ipairs(phoenix.apps()) do if not a.hidden then apps[#apps + 1] = a end end
+        local name = m.app
+        for _, a in ipairs(apps) do if a.id == m.app then name = a.name end end
+        form:add(ui.button({ x = x, y = h - 3, text = "App: " .. tostring(name), onClick = function()
+            local i = 0
+            for n, a in ipairs(apps) do if a.id == m.app then i = n end end
+            local nxt = apps[i % #apps + 1]
+            set({ mode = "app", pos = m.pos, app = nxt and nxt.id })
+        end }))
+    end
 end
 
 local light = { [colors.white] = true, [colors.yellow] = true, [colors.lightGray] = true, [colors.lime] = true,
@@ -449,7 +525,7 @@ rebuild = function()
         onSelect = function(_, i)
             if i ~= page then page = i; rebuild() end
         end }))
-    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5 })[pages[page]]](NAV + 3, w - NAV - 4, h)
+    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6 })[pages[page]]](NAV + 3, w - NAV - 4, h)
     form:setFocus(nav)
 end
 

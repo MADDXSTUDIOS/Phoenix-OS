@@ -207,12 +207,22 @@ local function patchOs()
         end
         return o.queueEvent(name, ...)
     end
+    -- A program can't just switch the computer off: whoever's using it is asked first.
+    -- (Phoenix's own Shut down / Restart, and the Shell's commands, don't ask.)
     realos.shutdown = function()
-        if K.current then K.power("shutdown") while true do cyield() end end
+        local p = K.current
+        if p then
+            if p.system or K.askPower(p, "shutdown") then K.power("shutdown") while true do cyield() end end
+            return
+        end
         return o.shutdown()
     end
     realos.reboot = function()
-        if K.current then K.power("reboot") while true do cyield() end end
+        local p = K.current
+        if p then
+            if p.system or K.askPower(p, "reboot") then K.power("reboot") while true do cyield() end end
+            return
+        end
         return o.reboot()
     end
     realos.setComputerLabel = function(label)
@@ -589,7 +599,9 @@ end
 -- build(form, w, h, finish) fills the dialog; finish(value) closes it and becomes
 -- the result. Closing the window gives nil. One dialog at a time across the system.
 function K.modal(p, window, build, stillNeeded)
-    if coroutine.running() ~= p.co or not K.session then return nil end
+    -- only from inside that program (its own coroutine, or one it runs, like the Lua
+    -- prompt or a Shell tab): that's what gets paused while the box is up
+    if K.current ~= p or not K.session or coroutine.running() == nil then return nil end
     while K.modalBusy do
         cyield()
         if stillNeeded and not stillNeeded() then return nil, "skip" end
@@ -665,6 +677,27 @@ function K.askSystemWrite(p, path)
     return ok
 end
 
+-- A program wants to shut down or restart the computer: ask whoever's using it.
+function K.askPower(p, action)
+    local ui = sys.ui
+    local verb = action == "reboot" and "restart" or "shut down"
+    local head = ui.wrap(asker(p) .. " wants to " .. verb .. " the computer.", 34)
+    local tail = ui.wrap("Anything not saved in other programs will be lost.", 34)
+    local answer = K.modal(p, { title = "Phoenix", w = 40, h = #head + #tail + 6 }, function(form, w, h, finish)
+        local y = 2
+        for _, l in ipairs(head) do form:add(ui.label({ x = 3, y = y, text = l })) y = y + 1 end
+        y = y + 1
+        for _, l in ipairs(tail) do form:add(ui.label({ x = 3, y = y, text = l, fg = colors.gray })) y = y + 1 end
+        local label = action == "reboot" and "Restart" or "Shut down"
+        -- Cancel has the keyboard: Enter means no
+        form:add(ui.button({ x = w - 10, y = h - 1, w = 9, text = "Cancel", bg = colors.blue, fg = colors.white,
+            onClick = function() finish(false) end }))
+        form:add(ui.button({ x = w - 22, y = h - 1, w = 11, text = label, onClick = function() finish(true) end }))
+    end)
+    K.log("INFO", asker(p) .. (answer and " was allowed to " or " was stopped from ") .. verb .. " the computer")
+    return answer == true
+end
+
 -- User Account Control: a standard user's program asks for administrator rights.
 -- An administrator types their name and password; if it's right, that program (and
 -- anything it starts) runs as an administrator until it closes. Admin programs still
@@ -706,7 +739,9 @@ function K.elevate(p, reason)
             tries = tries + 1
             K.log("WARN", "Failed administrator sign-off for " .. who .. " (" .. p.user .. ") as " .. n)
             if tries >= MAX_TRIES then finish(false) return end
-            msg.text = u and (n .. " isn't an administrator") or "That name or password isn't right"
+            local wait = privileged(sys.users.lockedFor, n)
+            msg.text = u and (n .. " isn't an administrator")
+                or (wait and ("Too many tries. Wait " .. wait .. "s") or "That name or password isn't right")
             pass:set("")
             form:setFocus(pass)
         end
@@ -796,7 +831,8 @@ function K.scanApps()
     end)
 end
 
-function K.launchApp(id, args)
+-- monitor: the side of an "app" monitor to open it full screen on (see Settings > Display)
+function K.launchApp(id, args, monitor)
     local app = K.apps[id]
     if not app then return nil, "No such app" end
     if app.single then
@@ -810,8 +846,32 @@ function K.launchApp(id, args)
     return K.spawn({
         path = app.dir .. "/main.lua", name = app.name, app = id, args = args,
         window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
-            resizable = app.resizable },
+            resizable = app.resizable, monitor = monitor },
     })
+end
+
+------------------------------------------------------------------ monitors
+-- /etc/display.cfg: { [side] = { mode = "off" | "mirror" | "extend" | "app", pos = "right" | "left", app = id } }
+local DISPLAY = "/etc/display.cfg"
+function K.displayConfig()
+    return privileged(function()
+        if not orig.fs.exists(DISPLAY) then return {} end
+        local f = orig.fs.open(DISPLAY, "r")
+        local cfg = textutils.unserialize(f.readAll() or "")
+        f.close()
+        return type(cfg) == "table" and cfg or {}
+    end)
+end
+
+function K.setDisplay(side, c)
+    local cfg = K.displayConfig()
+    cfg[side] = c
+    privileged(function()
+        local f = orig.fs.open(DISPLAY, "w")
+        f.write(textutils.serialize(cfg))
+        f.close()
+    end)
+    sys.wm.setupMonitors()
 end
 
 ------------------------------------------------------------------ opening files
@@ -966,7 +1026,7 @@ function K.makeApi(p)
     -- Installed apps: { { id = , name = }, ... }
     function A.apps()
         local out = {}
-        for _, app in ipairs(K.appOrder) do out[#out + 1] = { id = app.id, name = app.name } end
+        for _, app in ipairs(K.appOrder) do out[#out + 1] = { id = app.id, name = app.name, hidden = app.hidden == true } end
         return out
     end
     function A.launch(id, ...)
@@ -989,6 +1049,35 @@ function K.makeApi(p)
     end
     -- Look for added or removed programs in /apps and /opt again.
     function A.installUpdate(info, progress) return K.installUpdate(p, info, progress) end
+    -- Monitors: what's attached and how each is used. Changing it needs an administrator.
+    A.display = {
+        get = function()
+            local out, cfg = {}, K.displayConfig()
+            for _, side in ipairs(peripheral.getNames()) do
+                if peripheral.getType(side) == "monitor" then
+                    local m = sys.wm.mons[side]
+                    local c = cfg[side] or {}
+                    out[#out + 1] = {
+                        side = side, colour = peripheral.call(side, "isColour"),
+                        mode = c.mode or "off", pos = c.pos or "right", app = c.app,
+                        w = m and m.w, h = m and m.h,
+                    }
+                end
+            end
+            table.sort(out, function(a, b) return a.side < b.side end)
+            return out
+        end,
+        set = function(side, c)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            if type(side) ~= "string" or type(c) ~= "table" then return false, "Bad settings" end
+            local mode = c.mode
+            if mode ~= "off" and mode ~= "mirror" and mode ~= "extend" and mode ~= "app" then return false, "Bad mode" end
+            K.setDisplay(side, { mode = mode, pos = c.pos == "left" and "left" or "right",
+                app = type(c.app) == "string" and c.app or nil })
+            K.log("INFO", p.user .. " set the " .. side .. " monitor to " .. mode)
+            return true
+        end,
+    }
     -- The last background update check: { at = epoch ms, text = "Up to date" } or nil.
     function A.updateStatus()
         local c = K.lastCheck
@@ -1058,7 +1147,8 @@ function K.makeApi(p)
         setPassword = function(name, new, old)
             if name ~= p.user and not isAdmin() then return false, "Administrator rights needed" end
             if name == p.user and not privileged(sys.users.verify, name, old) then
-                return false, "Current password is wrong"
+                local wait = privileged(sys.users.lockedFor, name)
+                return false, wait and ("Too many tries. Wait " .. wait .. "s and try again") or "Current password is wrong"
             end
             local ok, err = privileged(sys.users.setPassword, name, new)
             if ok then K.log("INFO", p.user .. " changed the password for " .. name) end
@@ -1174,6 +1264,7 @@ function K.startSession(user)
     sys.wm.overlay = nil
     sys.desktop.start()
     sys.wm.invalidate()
+    sys.wm.startMonitorApps()
     if user.admin then
         K.after(5, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
@@ -1196,6 +1287,32 @@ end
 -- offered once per session (pressing Later means later, not in 10 minutes).
 -- Fails silently: no internet, GitHub down or http switched off just means no notification.
 local UPDATE_EVERY = 120 -- seconds between background update checks
+
+-- Something went into (or came out of) a disk drive: offer to open or play it.
+function K.diskEvent(name, side)
+    local WM = sys.wm
+    if name == "disk_eject" then
+        if WM.toast and WM.toast.diskSide == side then WM.toast.close() end
+        return
+    end
+    if not K.session or WM.overlay or type(side) ~= "string" then return end
+    local toast
+    if disk.hasAudio(side) then
+        toast = WM.notify({
+            title = "Music disc inserted",
+            text = (disk.getAudioTitle(side) or "A music disc") .. " (" .. side .. " drive)",
+            buttons = { { "Play", function() disk.playAudio(side) end }, { "Ignore" } },
+        })
+    elseif disk.hasData(side) then
+        local mount = disk.getMountPath(side)
+        toast = WM.notify({
+            title = "Disk inserted",
+            text = (disk.getLabel(side) or "A floppy disk") .. " (" .. side .. " drive)",
+            buttons = { { "Open", function() K.launchApp("files", { "/" .. mount, n = 1 }) end }, { "Ignore" } },
+        })
+    end
+    if toast then toast.diskSide = side end
+end
 
 -- The system's own copy of the updater. It needs to see `sys`: that's how it knows
 -- this is a development build (so it follows the dev branch, not main) and how it
@@ -1352,8 +1469,16 @@ local function dispatch(ev)
     elseif name == "phoenix_event" then
         local p = K.procs[ev[2]]
         if p then K.resume(p, tunpack(ev, 3, ev.n)) end
+    elseif name == "disk" or name == "disk_eject" then
+        K.diskEvent(name, ev[2])
+        for _, p in ipairs(K.list()) do K.resume(p, tunpack(ev, 1, ev.n)) end
+    elseif name == "monitor_touch" and sys.wm.mons[ev[2]] then
+        sys.wm.monitorTouch(ev[2], ev[3], ev[4])
+    elseif name == "monitor_resize" and sys.wm.mons[ev[2]] then
+        pcall(sys.wm.monitorResized, ev[2])
     elseif name == "peripheral" or name == "peripheral_detach" then
         sys.desktop.refreshTray()
+        pcall(sys.wm.setupMonitors)
         for _, p in ipairs(K.list()) do K.resume(p, tunpack(ev, 1, ev.n)) end
     elseif name == "term_resize" then
         sys.wm.resize()
@@ -1373,6 +1498,7 @@ function K.main()
     K.patch()
     K.scanApps()
     sys.wm.init()
+    pcall(sys.wm.setupMonitors)
     K.log("INFO", "Phoenix OS " .. sys.version .. " started on computer " .. orig.os.getComputerID())
     sys.login.show()
     sys.wm.flush()

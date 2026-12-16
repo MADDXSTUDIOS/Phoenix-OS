@@ -1,4 +1,12 @@
-# id = 0.3.6
+# id = 0.4.0
+## 0.4.0
+- Monitors: Settings > Display. Mirror shows this screen on a monitor (tap it like a touchscreen), Extend makes it a second desktop (send windows over with the arrow on their title bar, or drag them off the side), One app shows an app full screen.
+- This Computer: Files now opens on your folders and drives. Floppies show by name with Eject and Rename, music discs can be played, and a popup offers to open a disk when you put one in.
+- Recovery mode now needs an administrator to sign in first.
+- Floppy disks can't take over the computer when it starts any more.
+- After 5 wrong passwords an account has to wait before trying again (30 seconds, then longer).
+- Programs have to ask before shutting down or restarting the computer.
+
 ## 0.3.6
 - Fixed: just after updating, the "Update available" box could offer the version you'd just replaced (GitHub was still serving an old copy of the file list). Updates are now double-checked before they're offered.
 

@@ -1,15 +1,22 @@
 -- Files: browse folders and work with what's in them.
 -- Double-click opens (text files in the Text Viewer, folders here). Right-click for
 -- everything else: open, edit, run, cut, copy, paste, rename, delete, new, shortcuts.
--- Started with "::bin" it shows the Recycle Bin instead.
+-- Started with "::bin" it shows the Recycle Bin instead. With nothing (or "::pc") it
+-- opens on This Computer: your folders, this computer's storage, and anything in a
+-- disk drive (floppies to open or eject, music discs to play).
 local ui = require("ui")
 local trash = require("trash")
 local t = term.current()
 local user = phoenix.user()
 local arg = ...
 local binMode = arg == "::bin"
-local dir = "/" .. fs.combine((not binMode and arg) or ("/usr/" .. user), "")
-if not binMode and not fs.isDir(dir) then dir = "/" end
+local PC = "::pc" -- This Computer, the page above the top folder
+local dir = PC
+if not binMode and type(arg) == "string" and arg ~= PC then
+    dir = "/" .. fs.combine(arg, "")
+    if not fs.isDir(dir) then dir = PC end
+end
+local function pcMode() return dir == PC and not binMode end
 local DESKTOP = "/usr/" .. user .. "/desktop"
 local CLIP = "/tmp/.clipboard-" .. user
 
@@ -49,6 +56,48 @@ local function load()
         phoenix.window.setTitle("Recycle Bin")
         return
     end
+    if pcMode() then
+        local home = "/usr/" .. user
+        local function right(left, r)
+            return left .. (" "):rep(math.max(1, w - #left - #r - 1)) .. r
+        end
+        local function header(text)
+            entries[#entries + 1] = { header = true }
+            items[#items + 1] = { text = " " .. text, fg = colors.gray }
+        end
+        local function add(e, text, fg)
+            entries[#entries + 1] = e
+            items[#items + 1] = { text = text, fg = fg }
+        end
+        header("Your folders")
+        add({ go = home }, right(" \16 Home", home), colors.blue)
+        if fs.isDir(home .. "/documents") then add({ go = home .. "/documents" }, " \16 Documents", colors.blue) end
+        if fs.isDir(home .. "/desktop") then add({ go = home .. "/desktop" }, " \16 Desktop", colors.blue) end
+        header("Drives")
+        local free, cap = fs.getFreeSpace("/"), fs.getCapacity and fs.getCapacity("/")
+        add({ go = "/" }, right("   This computer", human(free) .. " free" .. (cap and (" of " .. human(cap)) or "")))
+        local drives = 0
+        for _, side in ipairs(peripheral.getNames()) do
+            if peripheral.getType(side) == "drive" then
+                drives = drives + 1
+                if disk.hasData(side) then
+                    local mount = "/" .. disk.getMountPath(side)
+                    local label = disk.getLabel(side) or "Floppy disk"
+                    add({ go = mount, side = side, floppy = true, label = label },
+                        right("   " .. label .. " (" .. side .. ")", human(fs.getFreeSpace(mount) or 0) .. " free"))
+                elseif disk.hasAudio(side) then
+                    add({ side = side, audio = true }, right("   \14 " .. (disk.getAudioTitle(side) or "Music disc") .. " (" .. side .. ")", "Music disc"), colors.purple)
+                else
+                    add({ side = side, empty = true }, "   Empty drive (" .. side .. ")", colors.gray)
+                end
+            end
+        end
+        -- Network drives get their own section here when there are any (Enterprise).
+        list:setItems(items)
+        status.text = drives == 0 and "No disk drives attached" or (drives .. (drives == 1 and " disk drive" or " disk drives"))
+        phoenix.window.setTitle("This Computer - Files")
+        return
+    end
     local ok, names = pcall(fs.list, dir)
     if not ok then names = {} end
     local dirs, files = {}, {}
@@ -80,23 +129,65 @@ end
 local function selected() return entries[list.sel] end
 local function pathOf(e) return "/" .. fs.combine(dir, e.name) end
 
+local layout
+
+-- Show a folder (or This Computer). The toolbar changes between the two, so switching
+-- lays the window out again.
+local function show(d)
+    local was = pcMode()
+    dir = d
+    if was ~= pcMode() then layout() else load() end
+end
+
 local function go(path)
-    if fs.isDir(path) then
-        dir = "/" .. fs.combine(path, "")
-        load()
-    else
-        ui.message(t, "Files", "Can't open that folder.")
-    end
+    if path == PC then show(PC)
+    elseif fs.isDir(path) then show("/" .. fs.combine(path, ""))
+    else ui.message(t, "Files", "Can't open that folder.") end
 end
 
 local function up()
-    if not binMode and dir ~= "/" then go("/" .. fs.getDir(dir)) end
+    if binMode or pcMode() then return end
+    if dir == "/" then go(PC) else go("/" .. fs.getDir(dir)) end
+end
+
+-- This Computer: drives
+local function eject()
+    local e = selected()
+    if not e or not e.side or e.empty then return end
+    disk.eject(e.side)
+    load()
+end
+
+local function play()
+    local e = selected()
+    if not e or not e.audio then return end
+    disk.playAudio(e.side)
+    status.text = "Playing " .. (disk.getAudioTitle(e.side) or "the disc") .. "."
+end
+
+local function stop()
+    local e = selected()
+    if e and e.audio then disk.stopAudio(e.side) status.text = "Stopped." end
+end
+
+local function relabel()
+    local e = selected()
+    if not e or not e.floppy then return end
+    local name = ui.prompt(t, "Rename disk", "Disk name:", e.label)
+    if name then
+        disk.setLabel(e.side, name:match("%S") and name or nil)
+        load()
+    end
 end
 
 ------------------------------------------------------------------ actions
 local function open()
     local e = selected()
     if not e then return end
+    if pcMode() then
+        if e.go then go(e.go) elseif e.audio then play() end
+        return
+    end
     if e.dir then go(pathOf(e)) return end
     local ok, err = phoenix.open(pathOf(e))
     if not ok then ui.message(t, "Files", tostring(err)) end
@@ -250,7 +341,19 @@ end
 local function menu(idx, x, y)
     local cx, cy = list.x + x - list.x, y
     local items
-    if binMode then
+    if pcMode() then
+        local e = idx and entries[idx]
+        if not e or e.header then return end
+        if e.audio then
+            items = { { "Play", play }, { "Stop", stop }, { "-" }, { "Eject", eject } }
+        elseif e.floppy then
+            items = { { "Open", open }, { "Rename disk", relabel }, { "-" }, { "Eject", eject } }
+        elseif e.empty then
+            return
+        else
+            items = { { "Open", open } }
+        end
+    elseif binMode then
         if not idx then
             items = { { "Empty Recycle Bin", emptyBin, disabled = #entries == 0 } }
         else
@@ -284,7 +387,7 @@ local function menu(idx, x, y)
 end
 
 ------------------------------------------------------------------ layout
-local function layout()
+layout = function()
     local w, h = t.getSize()
     form:clear()
     form.paint = function()
@@ -294,7 +397,8 @@ local function layout()
         t.setCursorPos(1, 2)
         t.setBackgroundColor(colors.gray)
         t.setTextColor(colors.white)
-        t.write(ui.fit(binMode and " Deleted things. Right-click to restore." or (" " .. dir), w))
+        t.write(ui.fit(binMode and " Deleted things. Right-click to restore."
+            or (pcMode() and " This Computer" or (" " .. dir)), w))
     end
     local x = 2
     local function button(text, fn)
@@ -305,6 +409,12 @@ local function layout()
         button("Restore", restore)
         button("Delete", purge)
         button("Empty bin", emptyBin)
+    elseif pcMode() then
+        button("Open", open)
+        button("Eject", eject)
+        button("Play", play)
+        button("Stop", stop)
+        button("Refresh", load)
     else
         button("\24", up)
         button("New", newItem)
@@ -324,6 +434,10 @@ local function layout()
 end
 
 form.onResize = layout
+-- disks going in and out: keep This Computer up to date
+form.onEvent = function(ev)
+    if pcMode() and (ev == "disk" or ev == "disk_eject" or ev == "peripheral" or ev == "peripheral_detach") then load() end
+end
 form.onKey = function(k)
     if k == keys.backspace then up() return true end
     if k == keys.delete then if binMode then purge() else delete() end return true end

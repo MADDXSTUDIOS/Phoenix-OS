@@ -216,9 +216,16 @@ local function signedIn(account)
 end
 
 ------------------------------------------------------------------ sign in: profiles
+-- What to say after a wrong password: the usual, or how long the lockout is.
+local function wrong(name, text)
+    local wait = sys.users.lockedFor(name)
+    if wait then return "Too many tries. Wait " .. wait .. "s and try again" end
+    return text
+end
+
 local function failed(name, pass, msg, form, text)
     sys.kernel.log("WARN", "Failed sign-in for '" .. name:sub(1, 16) .. "'")
-    msg.text = text
+    msg.text = wrong(name, text)
     pass:set("")
     form:setFocus(pass)
 end
@@ -353,7 +360,7 @@ function L.lock()
                 sys.wm.invalidate()
             else
                 K.log("WARN", "Failed unlock for " .. name)
-                msg.text = "That password isn't right"
+                msg.text = wrong(name, "That password isn't right")
                 pass:set("")
             end
         end

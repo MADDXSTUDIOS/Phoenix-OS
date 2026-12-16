@@ -73,13 +73,37 @@ function U.list()
     return out
 end
 
+-- Too many wrong passwords lock the account for a while: 5 tries, then 30 seconds,
+-- doubling with each wrong try after that (up to 15 minutes). Kept in the account
+-- file, so restarting doesn't reset it. Applies everywhere a password is asked for.
+local FREE_TRIES, FIRST_WAIT, MAX_WAIT = 5, 30, 900
+
+-- Seconds until this account can try again, or nil if it isn't locked.
+function U.lockedFor(name)
+    local u = load().users[name]
+    local now = os.epoch("utc")
+    if u and u.lockUntil and u.lockUntil > now then return math.ceil((u.lockUntil - now) / 1000) end
+    return nil
+end
+
 function U.verify(name, password)
     local u = load().users[name]
     if not u or type(password) ~= "string" then return nil end
-    if u.nopass then
-        if password ~= "" then return nil end
-    elseif hash(password, u.salt) ~= u.hash then
+    if U.lockedFor(name) then return nil, "locked" end
+    local right
+    if u.nopass then right = password == "" else right = hash(password, u.salt) == u.hash end
+    if not right then
+        u.fails = (u.fails or 0) + 1
+        if u.fails >= FREE_TRIES then
+            local wait = math.min(MAX_WAIT, FIRST_WAIT * 2 ^ (u.fails - FREE_TRIES))
+            u.lockUntil = os.epoch("utc") + wait * 1000
+        end
+        save()
         return nil
+    end
+    if u.fails or u.lockUntil then
+        u.fails, u.lockUntil = nil, nil
+        save()
     end
     return U.get(name)
 end

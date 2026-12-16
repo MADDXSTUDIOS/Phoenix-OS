@@ -30,7 +30,7 @@ LOW_CHARS = {
 
 class Emu:
     def __init__(self, lua_dir, root, w=51, h=19, colour=True, computer_id=0, http_dir=None,
-                 http_prefix=None, capacity=1000000, http_delay=None, speaker=None):
+                 http_prefix=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None):
         """lua_dir: CC:Tweaked's data/computercraft/lua folder (holds bios.lua and rom/)."""
         self.w, self.h = w, h
         self.lua_dir = os.path.abspath(lua_dir)
@@ -73,6 +73,10 @@ class Emu:
             "root": os.path.abspath(root), "rom": os.path.join(os.path.abspath(lua_dir), "rom"),
             "bios": os.path.join(os.path.abspath(lua_dir), "bios.lua"),
         }
+        if monitors:
+            cfg["monitors"] = L.table_from({k: L.table_from(list(v)) for k, v in monitors.items()})
+        if drives:
+            cfg["drives"] = L.table_from({k: True for k in drives})
         if http_dir:
             def http_map(url):
                 if http_prefix and not url.startswith(http_prefix):
@@ -176,6 +180,36 @@ class Emu:
                 self._font = glyphs
                 break
         return self._font
+
+    # ---- pretend peripherals
+    def set_disk(self, side, label=None, mount=None, audio=None, settle=0.3):
+        """Put a floppy (label, mount folder) or a music disc (audio title) in a drive; all None empties it."""
+        info = None if (label is None and mount is None and audio is None) else \
+            self.lua.table_from({"label": label, "mount": mount, "audio": audio})
+        self.E.setDisk(side, info)
+        self.run(settle)
+
+    def dump_monitor(self, side):
+        text, fg, bg, pal, w, h = self.E.dumpMonitor(side)
+        return text.split("\n"), fg.split("\n"), bg.split("\n"), [int(p, 16) for p in pal.split(",")], int(w), int(h)
+
+    def monitor_screen(self, side):
+        rows = self.dump_monitor(side)[0]
+        return ["".join(c if 32 <= ord(c) < 127 else ("#" if ord(c) != 0 else " ") for c in r) for r in rows]
+
+    def touch(self, side, x, y, settle=0.2):
+        self.queue("monitor_touch", side, x, y)
+        self.run(settle)
+
+    def png_monitor(self, side, path, scale=3):
+        text, fg, bg, pal, w, h = self.dump_monitor(side)
+        saved = (self.dump, self.w, self.h)
+        self.dump = lambda: (text, fg, bg, pal, 0, 0, False)
+        self.w, self.h = w, h
+        try:
+            self.png(path, scale)
+        finally:
+            self.dump, self.w, self.h = saved
 
     def png(self, path, scale=3, margin=2):
         """Save the screen as a PNG, drawn with CC's real font when it's available.

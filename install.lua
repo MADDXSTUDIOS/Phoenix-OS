@@ -277,6 +277,10 @@ if not branch:match("^https?://") then
     f.close()
 end
 
+-- Don't let a floppy's startup file run instead of Phoenix's.
+settings.set("shell.allow_disk_startup", false)
+pcall(settings.save, "/.settings")
+
 -- Note that the licence was agreed to, and which version.
 fs.makeDir("etc")
 f = fs.open("etc/eula.cfg", "w")

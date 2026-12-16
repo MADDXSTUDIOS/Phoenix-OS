@@ -1,5 +1,5 @@
 -- Phoenix OS boot: check the computer, load the system and start the kernel.
-local VERSION = "0.3.6-dev"
+local VERSION = "0.4.0-dev"
 -- Development builds (version ending in -dev) get extras that release builds leave out:
 -- switching update branch, and touch-screen help for testing in the CraftOS-PC phone app.
 local DEV = VERSION:find("%-dev$") ~= nil
@@ -37,6 +37,49 @@ local function readConfig()
     return cfg
 end
 local config = readConfig()
+
+-- CraftOS runs a floppy's startup file instead of the computer's own when a disk is
+-- in a drive, which would skip Phoenix (and its sign-in) completely. Turn that off.
+if settings.get("shell.allow_disk_startup") ~= false then
+    settings.set("shell.allow_disk_startup", false)
+    pcall(settings.save, "/.settings")
+end
+
+-- Recovery gives full access to the computer, so an administrator has to sign in
+-- first (unless there are no accounts yet, or the account file can't be read, which
+-- is when recovery is needed most). Uses the same lockout as the sign-in screen.
+local function adminCheck()
+    local ok, users = pcall(function()
+        local env = setmetatable({}, { __index = _G })
+        env.sys = { sha256 = assert(loadfile("/lib/sha256.lua", nil, env))() }
+        return assert(loadfile("/system/users.lua", nil, env))()
+    end)
+    if not ok or type(users) ~= "table" or users.count() == 0 then return true end
+    term.setTextColour(colors.white)
+    print("Phoenix OS recovery")
+    term.setTextColour(colors.lightGray)
+    print("An administrator has to sign in to use recovery.")
+    term.setTextColour(colors.white)
+    if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
+    -- Ctrl+T mustn't be a way round this: read with terminate ignored
+    local pull = os.pullEvent
+    os.pullEvent = os.pullEventRaw
+    local allowed = false
+    for _ = 1, 3 do
+        write("Administrator: ")
+        local name = (read() or ""):lower():gsub("%s", "")
+        write("Password: ")
+        local pass = read("\7") or ""
+        local u = users.verify(name, pass)
+        if u and u.admin then allowed = true break end
+        local wait = users.lockedFor(name)
+        term.setTextColour(colors.red)
+        print(wait and ("Too many tries. Wait " .. wait .. "s.") or "That isn't an administrator's name and password.")
+        term.setTextColour(colors.white)
+    end
+    os.pullEvent = pull
+    return allowed
+end
 
 local function centre(y, text, colour)
     native.setTextColour(colour)
@@ -84,6 +127,14 @@ if config.recovery then
         local ev, a, _, y = os.pullEventRaw()
         if ev == "timer" and a == timer then break end
         if (ev == "key" and a == keys.f8) or (TOUCH and ev == "mouse_click" and y == h) then
+            resetScreen()
+            if not adminCheck() then
+                print()
+                print("Starting Phoenix OS instead...")
+                local t = os.startTimer(1.5) -- not sleep(): Ctrl+T there would drop to CraftOS
+                repeat local e2, id = os.pullEventRaw() until e2 == "timer" and id == t
+                break
+            end
             resetScreen()
             recoveryShell()
             -- no keyboard on a touch screen otherwise: bring it up
@@ -158,6 +209,9 @@ while true do
     local tapped = ev == "mouse_click" and y == by
     if (ev == "key" and a == keys.r) or (tapped and x <= 9) then os.reboot() end
     if config.recovery and ((ev == "key" and a == keys.c) or (tapped and x >= 12 and x <= 20)) then
+        term.clear()
+        term.setCursorPos(1, 1)
+        if not adminCheck() then os.reboot() end
         term.clear()
         term.setCursorPos(1, 1)
         recoveryShell()

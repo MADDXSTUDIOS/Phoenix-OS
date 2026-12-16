@@ -4,9 +4,16 @@
 -- Every program draws into its own off-screen buffer. The compositor layers the
 -- desktop, the windows (bottom to top), any pop-up menu and the taskbar into
 -- rows of text, and only sends the rows that changed to the real screen.
+--
+-- Monitors (set up in Settings > Display, saved in /etc/display.cfg) can:
+--   mirror   show the main screen, scaled to fit; taps work like clicks
+--   extend   be a second desktop: windows go there with their title bar's arrow
+--            button, or by dragging them off the side of the screen it's set on
+--   app      show one app full screen (a clock, music, a status board)
+-- Monitors only send taps, so there's no dragging or right-clicking on them.
 local sys = sys
 local native, theme = sys.native, sys.theme
-local WM = { stack = {}, active = nil, dirty = true, overlay = nil, popup = nil }
+local WM = { stack = {}, active = nil, dirty = true, overlay = nil, popup = nil, mons = {} }
 local W, H
 local B, D = 1, 1 -- taskbar height, and the last row above it
 local prev = {}
@@ -45,14 +52,25 @@ end
 
 local function isMax(win) return win.state == "max" end
 
--- Where the program's own area sits on screen: x, y, width, height.
+-- The area a window lives in: the main screen above the taskbar, or a monitor.
+local function area(win)
+    local m = win.mon
+    if m then return m.w, m.h end
+    return W, D
+end
+
+-- Where the program's own area sits on its screen: x, y, width, height.
 local function content(win)
-    if isMax(win) then return 1, 2, W, D - 1 end
+    local aw, ah = area(win)
+    if win.kiosk then return 1, 1, aw, ah end
+    if isMax(win) then return 1, 2, aw, ah - 1 end
     return win.x + 1, win.y + 1, win.w - 2, win.h - 2
 end
 
 local function outer(win)
-    if isMax(win) then return 1, 1, W, D end
+    local aw, ah = area(win)
+    if win.kiosk then return 1, 1, aw, ah end
+    if isMax(win) then return 1, 1, aw, ah end
     return win.x, win.y, win.w, win.h
 end
 
@@ -104,6 +122,13 @@ function WM.create(proc, o)
     win.x = clamp(math.floor((W - win.w) / 2) + 1 + step - 2, 1, W - win.w + 1)
     win.y = clamp(math.floor((D - win.h) / 2) + step, 1, D - win.h + 1)
     if o.maximised and not win.fixed then win.state = "max" end
+    -- opened straight onto a monitor (an "app" monitor's app)
+    local m = o.monitor and WM.mons[o.monitor]
+    if m then
+        win.mon = m
+        win.kiosk = m.mode == "app"
+        m.kioskWin = win.kiosk and win or m.kioskWin
+    end
     local _, _, cw, ch = content(win)
     win.buf = window.create(native, 1, 1, cw, ch, false)
     win.term = makeTerm(win.buf)
@@ -125,6 +150,7 @@ function WM.destroy(win)
     end
     if drag and drag.win == win then drag = nil end
     if mouseTarget == win then mouseTarget = nil end
+    if win.mon and win.mon.kioskWin == win then win.mon.kioskWin = nil end
     if WM.active == win then WM.active = topVisible() end
     WM.dirty = true
 end
@@ -162,12 +188,27 @@ function WM.setTitle(win, title)
 end
 
 ------------------------------------------------------------------ drawing
+-- Is there an extended monitor for windows to go to?
+local function extendMon()
+    for _, m in pairs(WM.mons) do if m.mode == "extend" then return m end end
+end
+
+-- The title bar's buttons, right to left from the close button: { kind, label }.
+-- With an extended monitor there's an arrow to send the window there (or back).
+local function titleButtons(win)
+    local list = { { "close", " \215 " } }
+    if not win.fixed then list[#list + 1] = { "max", " " .. (isMax(win) and "\18" or "+") .. " " } end
+    list[#list + 1] = { "min", " _ " }
+    if extendMon() then list[#list + 1] = { "move", win.mon and " \27 " or " \26 " } end
+    return list
+end
+
 local function titleRow(win, w)
     local active = win == WM.active
     local bg = hexOf[active and theme.titleActive or theme.titleInactive]
     local fg = hexOf[active and theme.titleActiveText or theme.titleInactiveText]
-    local buttons = (win.fixed and "" or (" " .. (isMax(win) and "\18" or "+") .. " ")) .. " \215 "
-    buttons = " _ " .. buttons
+    local buttons = ""
+    for _, b in ipairs(titleButtons(win)) do buttons = b[2] .. buttons end
     local room = w - #buttons
     local title = " " .. win.title
     if #title > room then title = title:sub(1, math.max(0, room - 1)) .. " " end
@@ -181,6 +222,7 @@ local function rowOf(win, y)
     local x, y0, w, h = outer(win)
     local ry = y - y0
     if ry < 0 or ry >= h then return nil end
+    if win.kiosk then return x, win.buf.getLine(ry + 1) end
     if ry == 0 then return x, titleRow(win, w) end
     if isMax(win) then return x, win.buf.getLine(ry) end
     local edge = hexOf[win == WM.active and theme.titleActive or theme.titleInactive]
@@ -192,13 +234,14 @@ local function rowOf(win, y)
     return x, "\149" .. t .. "\149", edge .. f .. frame, frame .. b .. edge
 end
 
-local function splice(t, f, b, x, st, sf, sb)
+local function splice(t, f, b, x, st, sf, sb, lim)
+    lim = lim or W
     local n = #st
     local s, e = x, x + n - 1
-    if e < 1 or s > W then return t, f, b end
+    if e < 1 or s > lim then return t, f, b end
     local a, z = 1, n
     if s < 1 then a = 2 - s; s = 1 end
-    if e > W then z = n - (e - W); e = W end
+    if e > lim then z = n - (e - lim); e = lim end
     return t:sub(1, s - 1) .. st:sub(a, z) .. t:sub(e + 1),
         f:sub(1, s - 1) .. sf:sub(a, z) .. f:sub(e + 1),
         b:sub(1, s - 1) .. sb:sub(a, z) .. b:sub(e + 1)
@@ -215,6 +258,7 @@ function WM.flush()
     WM.dirty = false
     local overlay, popup = WM.overlay, WM.popup
     local bar = not overlay and sys.desktop.taskbar(B)
+    local rows = {}
     for y = 1, H do
         local t, f, b
         if overlay then
@@ -226,7 +270,7 @@ function WM.flush()
             t, f, b = sys.desktop.row(y)
             for i = 1, #WM.stack do
                 local win = WM.stack[i]
-                if win.state ~= "min" then
+                if win.state ~= "min" and not win.mon then
                     local x, wt, wf, wb = rowOf(win, y)
                     if x then t, f, b = splice(t, f, b, x, wt, wf, wb) end
                 end
@@ -244,6 +288,7 @@ function WM.flush()
                 if y >= ty then t, f, b = splice(t, f, b, tx, toast.row(y - ty + 1)) end
             end
         end
+        rows[y] = { t, f, b }
         local p = prev[y]
         if not p or p[1] ~= t or p[2] ~= f or p[3] ~= b then
             native.setCursorPos(1, y)
@@ -251,6 +296,7 @@ function WM.flush()
             prev[y] = { t, f, b }
         end
     end
+    for _, m in pairs(WM.mons) do pcall(WM.drawMonitor, m, rows, overlay) end
     -- Show the text cursor of whatever has keyboard focus.
     local buf, ox, oy, cw, ch
     if overlay then
@@ -258,7 +304,24 @@ function WM.flush()
     elseif WM.active and not popup then
         buf = WM.active.buf
         ox, oy, cw, ch = content(WM.active)
+        -- the window with the keyboard is on a monitor: its cursor shows there
+        local m = WM.active.mon
+        if m then
+            native.setCursorBlink(false)
+            pcall(function()
+                if buf.getCursorBlink() then
+                    local cx, cy = buf.getCursorPos()
+                    m.t.setCursorPos(ox + cx - 1, oy + cy - 1)
+                    m.t.setTextColour(buf.getTextColour())
+                    m.t.setCursorBlink(true)
+                else
+                    m.t.setCursorBlink(false)
+                end
+            end)
+            return
+        end
     end
+    for _, m in pairs(WM.mons) do pcall(m.t.setCursorBlink, false) end
     -- On CraftOS-PC for phones and tablets, open the on-screen keyboard while a
     -- text box has the cursor, and put it away again afterwards.
     if sys.touch and mobile.openKeyboard then
@@ -284,10 +347,10 @@ function WM.flush()
 end
 
 ------------------------------------------------------------------ input
-local function windowAt(x, y)
+local function windowAt(x, y, mon)
     for i = #WM.stack, 1, -1 do
         local win = WM.stack[i]
-        if win.state ~= "min" then
+        if win.state ~= "min" and win.mon == mon then
             local wx, wy, w, h = outer(win)
             if x >= wx and x < wx + w and y >= wy and y < wy + h then return win end
         end
@@ -298,14 +361,13 @@ end
 local function part(win, x, y)
     local wx, wy, w, h = outer(win)
     local rx, ry = x - wx, y - wy
+    if win.kiosk then return "content" end
     if ry == 0 then
-        if rx >= w - 3 then return "close" end
-        local n = w - 3
-        if not win.fixed then
-            if rx >= n - 3 then return "max" end
-            n = n - 3
+        local n = w
+        for _, b in ipairs(titleButtons(win)) do
+            n = n - #b[2]
+            if rx >= n then return b[1] end
         end
-        if rx >= n - 3 then return "min" end
         return "title"
     end
     if isMax(win) then return "content" end
@@ -332,6 +394,12 @@ local function mouse(name, a, x, y)
             if drag.mode == "move" then
                 win.x = clamp(x - drag.ox, 3 - win.w, W - 2)
                 win.y = clamp(y - drag.oy, 1, D)
+                -- pushed off the side an extended monitor is on: carry on over there
+                local m = extendMon()
+                if m and ((m.pos == "right" and x >= W) or (m.pos == "left" and x <= 1)) then
+                    drag = nil
+                    WM.moveWindow(win, m, m.pos == "right" and "left" or "right")
+                end
             else
                 if drag.rw then win.w = clamp(x - win.x + 1, win.minW, math.max(win.minW, W - win.x + 1)) end
                 if drag.rh then win.h = clamp(y - win.y + 1, win.minH, math.max(win.minH, D - win.y + 1)) end
@@ -402,6 +470,8 @@ local function mouse(name, a, x, y)
         WM.toggleMax(win)
     elseif where == "min" then
         WM.minimise(win)
+    elseif where == "move" then
+        WM.moveWindow(win, not win.mon and extendMon() or nil)
     elseif where == "title" then
         local now = os.epoch("utc")
         if lastTitleClick and lastTitleClick.win == win and now - lastTitleClick.at < 500 then
@@ -541,7 +611,7 @@ end
 function WM.resize()
     layout()
     for _, win in ipairs(WM.stack) do
-        if not isMax(win) then
+        if not isMax(win) and not win.mon then
             win.w, win.h = math.min(win.w, W), math.min(win.h, D)
             win.x, win.y = clamp(win.x, 3 - win.w, W - 2), clamp(win.y, 1, D)
         end
@@ -550,6 +620,240 @@ function WM.resize()
     if WM.overlay and WM.overlay.resize then WM.overlay.resize() end
     sys.desktop.refresh()
     WM.invalidate()
+end
+
+------------------------------------------------------------------ monitors
+local SCALES = { 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5 }
+
+-- Monitors attached right now: { side = true }
+local function attachedMonitors()
+    local out = {}
+    for _, side in ipairs(peripheral.getNames()) do
+        if peripheral.getType(side) == "monitor" then out[side] = true end
+    end
+    return out
+end
+
+-- Read /etc/display.cfg and set every attached monitor up to match. Called at start,
+-- when monitors come and go, and when Settings > Display changes something.
+function WM.setupMonitors()
+    local cfg = sys.kernel.displayConfig()
+    local here = attachedMonitors()
+    for side in pairs(here) do
+        local c = cfg[side]
+        local mode = type(c) == "table" and c.mode or "off"
+        local t = peripheral.wrap(side)
+        if mode ~= "off" and t and t.isColour() then
+            local m = WM.mons[side] or {}
+            local was = m.mode
+            m.side, m.mode, m.t = side, mode, t
+            m.pos = c.pos == "left" and "left" or "right"
+            m.app = c.app
+            -- mirror: the biggest text that still fits the whole screen; otherwise as much room as possible
+            local scale = 0.5
+            if mode == "mirror" then
+                for _, sc in ipairs(SCALES) do
+                    t.setTextScale(sc)
+                    local mw, mh = t.getSize()
+                    if mw >= W and mh >= H then scale = sc break end
+                end
+            end
+            t.setTextScale(scale)
+            m.w, m.h = t.getSize()
+            m.ox, m.oy = math.max(0, math.floor((m.w - W) / 2)), math.max(0, math.floor((m.h - H) / 2))
+            for i = 0, 15 do t.setPaletteColour(2 ^ i, native.getPaletteColour(2 ^ i)) end
+            t.setBackgroundColour(colors.black)
+            t.clear()
+            m.prev = {}
+            WM.mons[side] = m
+            -- windows that were on it (if it's stopped being a desktop) come back
+            if was and was ~= mode then
+                for _, win in ipairs(WM.stack) do
+                    if win.mon == m and not (mode == "app" and win.kiosk) then WM.moveWindow(win, nil) end
+                end
+            end
+            -- keep windows inside it if it got smaller
+            for _, win in ipairs(WM.stack) do
+                if win.mon == m and not win.kiosk and not isMax(win) then
+                    win.w, win.h = math.min(win.w, m.w), math.min(win.h, m.h)
+                    win.x, win.y = clamp(win.x, 1, m.w - win.w + 1), clamp(win.y, 1, m.h - win.h + 1)
+                end
+                if win.mon == m then fitBuffer(win, true) end
+            end
+        elseif WM.mons[side] then
+            WM.dropMonitor(side)
+            if t then pcall(t.setBackgroundColour, colors.black) pcall(t.clear) end
+        end
+    end
+    for side in pairs(WM.mons) do
+        if not here[side] then WM.dropMonitor(side) end
+    end
+    WM.startMonitorApps()
+    WM.dirty = true
+end
+
+-- A monitor says it's changed size. Setting its text scale (which Phoenix does when
+-- setting it up) says that too, so only set up again if the size really changed,
+-- or it would go round in circles.
+function WM.monitorResized(side)
+    local m = WM.mons[side]
+    if not m then return end
+    local w, h = m.t.getSize()
+    if w ~= m.w or h ~= m.h then WM.setupMonitors() end
+end
+
+-- A monitor's gone (or been switched off): its windows come back to the main screen.
+function WM.dropMonitor(side)
+    local m = WM.mons[side]
+    if not m then return end
+    WM.mons[side] = nil
+    for _, win in ipairs(WM.stack) do
+        if win.mon == m then
+            if win.kiosk then sys.kernel.kill(win.proc) else WM.moveWindow(win, nil) end
+        end
+    end
+end
+
+-- "app" monitors: start their app if it isn't running (only while someone's signed in).
+function WM.startMonitorApps()
+    local K = sys.kernel
+    if not K.session or WM.overlay then return end
+    for side, m in pairs(WM.mons) do
+        if m.mode == "app" and m.app and not m.kioskWin and K.apps[m.app] then
+            K.launchApp(m.app, nil, side)
+        end
+    end
+end
+
+-- Send a window to a monitor (or back to the main screen with m = nil). from: which
+-- edge it comes in from when dragged across ("left" / "right"), else it's centred.
+function WM.moveWindow(win, m, from)
+    if win.kiosk then return end
+    if m and m.mode ~= "extend" then return end
+    local aw, ah = m and m.w or W, m and m.h or D
+    win.mon = m
+    if win.state == "max" then win.state = "normal" end
+    if win.state == "min" then win.state = "normal" end
+    win.w, win.h = clamp(win.w, win.minW, aw), clamp(win.h, win.minH, ah)
+    if from == "left" then win.x = 1
+    elseif from == "right" then win.x = aw - win.w + 1
+    else win.x = math.floor((aw - win.w) / 2) + 1 end
+    win.y = clamp(win.y, 1, ah - win.h + 1)
+    if not from then win.y = math.floor((ah - win.h) / 2) + 1 end
+    fitBuffer(win, true)
+    WM.focusWindow(win)
+    WM.dirty = true
+end
+
+-- Draw one monitor. rows: the main screen's rows this frame (for mirroring).
+function WM.drawMonitor(m, rows, overlay)
+    local t, prevM = m.t, m.prev
+    local function put(y, rt, rf, rb)
+        local p = prevM[y]
+        if not p or p[1] ~= rt or p[2] ~= rf or p[3] ~= rb then
+            t.setCursorPos(1, y)
+            t.blit(rt, rf, rb)
+            prevM[y] = { rt, rf, rb }
+        end
+    end
+    local blank = function(c) return (" "):rep(m.w), ("0"):rep(m.w), c:rep(m.w) end
+    if m.mode == "mirror" then
+        for y = 1, m.h do
+            local r = rows[y - m.oy]
+            if r then
+                local rt, rf, rb = blank("f")
+                rt, rf, rb = splice(rt, rf, rb, m.ox + 1, r[1], r[2], r[3], m.w)
+                put(y, rt, rf, rb)
+            else
+                put(y, blank("f"))
+            end
+        end
+        return
+    end
+    -- a desktop of its own (extend), or one app (app)
+    local K = sys.kernel
+    local bg = hexOf[K.session and K.getSetting("desktop.colour", theme.desktop) or theme.desktop] or "b"
+    if m.mode == "app" then bg = "f" end
+    local hint
+    if m.mode == "app" and not m.kioskWin then
+        local app = m.app and K.apps[m.app]
+        hint = K.session and app and ("Tap to open " .. app.name) or "Phoenix OS"
+    elseif m.mode == "extend" then
+        hint = "Phoenix OS"
+    end
+    -- an extended monitor gets the user's wallpaper too (worked out once per size and picture)
+    local wpRows
+    if m.mode == "extend" and K.session then
+        local wp = K.getSetting("desktop.wallpaper", "logo")
+        if wp ~= "solid" then
+            local key = wp .. m.w .. "x" .. m.h
+            if m.wpKey ~= key then
+                local ok, r = pcall(sys.wallpaper.render, wp, m.w, m.h)
+                m.wpKey, m.wpRows = key, ok and r or nil
+            end
+            wpRows = m.wpRows
+        end
+    end
+    for y = 1, m.h do
+        local rt, rf, rb = blank(bg)
+        local wr = wpRows and wpRows[y]
+        if wr then rt, rf, rb = wr[1], wr[2], wr[3] end
+        if hint and not wpRows and y == (m.mode == "app" and math.floor(m.h / 2) or m.h) then
+            local x = m.mode == "app" and math.floor((m.w - #hint) / 2) + 1 or (m.w - #hint)
+            rt, rf, rb = splice(rt, rf, rb, x, hint, ("8"):rep(#hint), bg:rep(#hint), m.w)
+        end
+        if not overlay then
+            for i = 1, #WM.stack do
+                local win = WM.stack[i]
+                if win.mon == m and win.state ~= "min" then
+                    local x, wt, wf, wb = rowOf(win, y)
+                    if x then rt, rf, rb = splice(rt, rf, rb, x, wt, wf, wb, m.w) end
+                end
+            end
+        end
+        put(y, rt, rf, rb)
+    end
+end
+
+-- A tap on a monitor Phoenix is using. Returns true if it was one of ours.
+function WM.monitorTouch(side, x, y)
+    local m = WM.mons[side]
+    if not m then return false end
+    WM.dirty = true
+    if m.mode == "mirror" then
+        local sx, sy = x - m.ox, y - m.oy
+        if sx >= 1 and sx <= W and sy >= 1 and sy <= H then
+            WM.input("mouse_click", 1, sx, sy)
+            WM.input("mouse_up", 1, sx, sy)
+        end
+        return true
+    end
+    if WM.overlay or not sys.kernel.session then return true end
+    if WM.popup then WM.popup.close() end
+    if m.mode == "app" and not m.kioskWin then
+        WM.startMonitorApps()
+        return true
+    end
+    local win = windowAt(x, y, m)
+    if not win then
+        WM.active = nil
+        return true
+    end
+    if win ~= WM.active or WM.stack[#WM.stack] ~= win then WM.focusWindow(win) end
+    local where = part(win, x, y)
+    if where == "content" then
+        toProc(win, "mouse_click", 1, x, y)
+        toProc(win, "mouse_up", 1, x, y)
+    elseif where == "close" then
+        sys.kernel.kill(win.proc)
+    elseif where == "max" then
+        WM.toggleMax(win)
+    elseif where == "min" then
+        WM.minimise(win)
+    elseif where == "move" then
+        WM.moveWindow(win, nil)
+    end
+    return true
 end
 
 function WM.init()

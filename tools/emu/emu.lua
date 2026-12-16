@@ -355,22 +355,172 @@ return function(py, cfg)
     function osn.date(fmt, t) return host_os.date(fmt or "%c", t or math.floor(now())) end
 
     ------------------------------------------------------------ peripherals / redstone
-    -- No peripherals, except an optional pretend speaker (cfg.speaker = side) that
-    -- records what it's asked to play in E.sounds, so tests can check volumes.
-    local pern = {}
-    local spk = cfg.speaker
+    -- Pretend peripherals:
+    --   cfg.speaker = side   records what it's asked to play in E.sounds, so tests can check volumes
+    --   cfg.monitors = { side = { w, h } }   advanced monitors; w, h is the size at text scale 1
+    --   cfg.drives = { side = true }   disk drives; put things in them with E.setDisk
+    -- E.dumpMonitor(side) gives a monitor's contents like E.dump.
+    local periphs = {}
     E.sounds = {}
-    function pern.isPresent(s) return spk ~= nil and s == spk end
-    function pern.getType(s) if spk and s == spk then return "speaker" end return nil end
-    function pern.hasType(s, ty) if spk and s == spk then return ty == "speaker" end return nil end
-    function pern.getMethods(s) if spk and s == spk then return { "playNote", "playSound", "playAudio", "stop" } end return nil end
-    function pern.call(s, method, ...)
-        if spk and s == spk then
+    if cfg.speaker then
+        periphs[cfg.speaker] = { type = "speaker", call = function(method, ...)
             local args = table.pack(...)
             E.sounds[#E.sounds + 1] = { method = method, volume = args[2] }
             return true
+        end, methods = { "playNote", "playSound", "playAudio", "stop" } }
+    end
+
+    local function newMonitor(side, w1, h1)
+        local m = { scale = 1, text = {}, fg = {}, bg = {}, cx = 1, cy = 1, blink = false, tc = 0, bc = 15, pal = {} }
+        for i = 0, 15 do m.pal[i] = defaultPalette[i] end
+        local function size() return math.max(1, math.floor(w1 / m.scale)), math.max(1, math.floor(h1 / m.scale)) end
+        local function wipe()
+            local w, h = size()
+            local f, b = hexChars:sub(m.tc + 1, m.tc + 1), hexChars:sub(m.bc + 1, m.bc + 1)
+            for y = 1, h do m.text[y] = (" "):rep(w); m.fg[y] = f:rep(w); m.bg[y] = b:rep(w) end
+            for y = h + 1, #m.text do m.text[y], m.fg[y], m.bg[y] = nil, nil, nil end
         end
-        error("No peripheral attached", 2)
+        wipe()
+        local function put(text, fg, bg)
+            local w, h = size()
+            local y, x, n = m.cy, m.cx, #text
+            if y >= 1 and y <= h and n > 0 then
+                local s2, e2 = x, x + n - 1
+                if e2 >= 1 and s2 <= w then
+                    local cs, ce = math.max(s2, 1), math.min(e2, w)
+                    local a, b = cs - s2 + 1, ce - s2 + 1
+                    m.text[y] = m.text[y]:sub(1, cs - 1) .. text:sub(a, b) .. m.text[y]:sub(ce + 1)
+                    m.fg[y] = m.fg[y]:sub(1, cs - 1) .. fg:sub(a, b) .. m.fg[y]:sub(ce + 1)
+                    m.bg[y] = m.bg[y]:sub(1, cs - 1) .. bg:sub(a, b) .. m.bg[y]:sub(ce + 1)
+                end
+            end
+            m.cx = x + n
+        end
+        local t = {}
+        function t.getSize() return size() end
+        function t.setTextScale(sc)
+            if type(sc) ~= "number" or sc < 0.5 or sc > 5 then error("Expected number in range 0.5-5", 2) end
+            m.scale = sc
+            wipe()
+            E.queue[#E.queue + 1] = table.pack("monitor_resize", side)
+        end
+        function t.getTextScale() return m.scale end
+        function t.write(text)
+            text = tostring(text)
+            put(text, hexChars:sub(m.tc + 1, m.tc + 1):rep(#text), hexChars:sub(m.bc + 1, m.bc + 1):rep(#text))
+        end
+        function t.blit(text, fg, bg)
+            if #text ~= #fg or #text ~= #bg then error("Arguments must be the same length", 2) end
+            put(text, fg:lower(), bg:lower())
+        end
+        function t.clear() wipe() end
+        function t.clearLine()
+            local w = size()
+            local y = m.cy
+            if m.text[y] then
+                m.text[y] = (" "):rep(w)
+                m.fg[y] = hexChars:sub(m.tc + 1, m.tc + 1):rep(w)
+                m.bg[y] = hexChars:sub(m.bc + 1, m.bc + 1):rep(w)
+            end
+        end
+        function t.scroll() end
+        function t.getCursorPos() return m.cx, m.cy end
+        function t.setCursorPos(x, y) m.cx, m.cy = math.floor(x), math.floor(y) end
+        function t.getCursorBlink() return m.blink end
+        function t.setCursorBlink(b) m.blink = b and true or false end
+        function t.isColour() return true end
+        t.isColor = t.isColour
+        function t.setTextColour(c) m.tc = colIdx(c) end
+        t.setTextColor = t.setTextColour
+        function t.getTextColour() return 2 ^ m.tc end
+        t.getTextColor = t.getTextColour
+        function t.setBackgroundColour(c) m.bc = colIdx(c) end
+        t.setBackgroundColor = t.setBackgroundColour
+        function t.getBackgroundColour() return 2 ^ m.bc end
+        t.getBackgroundColor = t.getBackgroundColour
+        function t.setPaletteColour(c, r, g, b)
+            local i = colIdx(c)
+            if g == nil then m.pal[i] = math.floor(r)
+            else m.pal[i] = math.floor(r * 255 + 0.5) * 65536 + math.floor(g * 255 + 0.5) * 256 + math.floor(b * 255 + 0.5) end
+        end
+        t.setPaletteColor = t.setPaletteColour
+        function t.getPaletteColour(c)
+            local v = m.pal[colIdx(c)]
+            return math.floor(v / 65536) / 255, math.floor(v / 256) % 256 / 255, v % 256 / 255
+        end
+        t.getPaletteColor = t.getPaletteColour
+        local methods = {}
+        for k in pairs(t) do methods[#methods + 1] = k end
+        periphs[side] = { type = "monitor", call = function(method, ...)
+            local f = t[method]
+            if not f then error("No such method " .. tostring(method), 2) end
+            return f(...)
+        end, methods = methods, state = m, size = size }
+    end
+    if cfg.monitors then
+        for side, wh in pairs(cfg.monitors) do newMonitor(side, wh[1], wh[2]) end
+    end
+
+    -- disk drives: E.setDisk(side, { label =, mount = "disk", audio = "title" }) or nil to empty it
+    local function newDrive(side)
+        local d = { disk = nil }
+        local t = {}
+        function t.isDiskPresent() return d.disk ~= nil end
+        function t.hasData() return d.disk ~= nil and d.disk.mount ~= nil end
+        function t.getMountPath() return d.disk and d.disk.mount end
+        function t.getDiskLabel() return d.disk and d.disk.label end
+        function t.setDiskLabel(l) if d.disk then d.disk.label = l end end
+        function t.getDiskID() return d.disk and 1 end
+        function t.hasAudio() return d.disk ~= nil and d.disk.audio ~= nil end
+        function t.getAudioTitle() return d.disk and d.disk.audio end
+        function t.playAudio() E.playing = d.disk and d.disk.audio end
+        function t.stopAudio() E.playing = nil end
+        function t.ejectDisk()
+            if d.disk then
+                d.disk = nil
+                E.queue[#E.queue + 1] = table.pack("disk_eject", side)
+            end
+        end
+        local methods = {}
+        for k in pairs(t) do methods[#methods + 1] = k end
+        periphs[side] = { type = "drive", call = function(method, ...)
+            local f = t[method]
+            if not f then error("No such method " .. tostring(method), 2) end
+            return f(...)
+        end, methods = methods, drive = d }
+    end
+    if cfg.drives then for side in pairs(cfg.drives) do newDrive(side) end end
+    function E.setDisk(side, info)
+        local p = periphs[side]
+        if not p or not p.drive then error("no drive on " .. tostring(side)) end
+        if info then
+            p.drive.disk = { label = info.label, mount = info.mount, audio = info.audio }
+            E.queue[#E.queue + 1] = table.pack("disk", side)
+        else
+            p.drive.disk = nil
+            E.queue[#E.queue + 1] = table.pack("disk_eject", side)
+        end
+    end
+    function E.dumpMonitor(side)
+        local p = periphs[side]
+        local m = p.state
+        local w, h = p.size()
+        local pal = {}
+        for i = 0, 15 do pal[#pal + 1] = ("%06x"):format(m.pal[i]) end
+        local text, fg, bg = {}, {}, {}
+        for y = 1, h do text[y], fg[y], bg[y] = m.text[y], m.fg[y], m.bg[y] end
+        return table.concat(text, "\n"), table.concat(fg, "\n"), table.concat(bg, "\n"), table.concat(pal, ","), w, h
+    end
+
+    local pern = {}
+    function pern.isPresent(s) return periphs[s] ~= nil end
+    function pern.getType(s) return periphs[s] and periphs[s].type end
+    function pern.hasType(s, ty) if periphs[s] then return periphs[s].type == ty end return nil end
+    function pern.getMethods(s) return periphs[s] and periphs[s].methods end
+    function pern.call(s, method, ...)
+        local p = periphs[s]
+        if not p then error("No peripheral attached", 2) end
+        return p.call(method, ...)
     end
     local sides = { "bottom", "top", "back", "front", "right", "left" }
     local rsn = {}

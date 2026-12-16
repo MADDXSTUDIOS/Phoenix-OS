@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.6-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.4.0-dev**.
 
 ## What's in it
 
@@ -99,6 +99,14 @@ A standard (non-advanced) computer, turtle or pocket computer shows a
   as an administrator until it's closed. Three wrong passwords and it stops asking.
 - **Passwords:** an account can have no password (it signs in with a tap). An administrator can
   reset someone's password from Settings > Users; they choose a new one at their next sign-in.
+- **Monitors** (Settings > Display): Mirror (the main screen, tap to use it), Extend (a second
+  desktop: the arrow on a title bar sends a window over, or drag it off the side), or One app
+  full screen. Saved in `/etc/display.cfg`.
+- **This Computer** in Files: your folders, storage, floppies (Eject, Rename) and music discs
+  (Play), with a popup when a disk goes in.
+- **Hardening:** recovery needs an administrator; floppies can't run a startup file instead of
+  Phoenix; 5 wrong passwords lock an account for 30 seconds and longer after that; programs
+  ask before shutting down or restarting; a program's colours stay inside its own window.
 - **Licence:** the Phoenix Software licence (`system/eula.txt`) is agreed to in the installer,
   can be read in Settings > About, and Ember Store apps can show their own (`eula` in apps.cfg).
 - **Apps:** Files, Shell, Editor, Settings (system info, desktop colour, clock, users and passwords),
