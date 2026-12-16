@@ -453,7 +453,9 @@ function D.taskbar(rowsN)
 
     -- open windows
     local wins = {}
-    for _, win in ipairs(WM.stack) do wins[#wins + 1] = win end
+    for _, win in ipairs(WM.stack) do
+        if not win.noTaskbar then wins[#wins + 1] = win end
+    end
     table.sort(wins, function(a, c) return a.id < c.id end)
     local clock = " " .. D.clock .. " "
     local trayW = 2 * #D.tray

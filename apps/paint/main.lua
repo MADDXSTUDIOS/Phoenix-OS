@@ -51,12 +51,20 @@ local function load(p)
     return true
 end
 
+-- The Save box for pictures (.nfp added for you; it asks before replacing a file).
+local function askSave()
+    return ui.fileDialog(t, {
+        mode = "save", title = "Save picture", ext = "nfp", remember = "paint",
+        name = path and fs.getName(path):gsub("%.nfp$", "") or "picture",
+        dir = path and ("/" .. fs.getDir(path)) or nil,
+    })
+end
+
 local function save(p)
     p = p or path
     if not p then
-        local answer = ui.prompt(t, "Save picture", "Save as:", "documents/")
-        if not answer or not answer:match("%S") then return false end
-        p = resolve(answer)
+        p = askSave()
+        if not p then return false end
     end
     if not fs.isDir(fs.getDir(p)) then fs.makeDir(fs.getDir(p)) end
     local rows, last = {}, 0
@@ -102,8 +110,9 @@ end
 
 local function open()
     if not okToLose() then return end
-    local answer = ui.prompt(t, "Open picture", "Picture to open:", path or "documents/")
-    if answer and answer:match("%S") then load(resolve(answer)) end
+    local p = ui.fileDialog(t, { mode = "open", title = "Open picture", ext = "nfp", remember = "paint",
+        dir = path and ("/" .. fs.getDir(path)) or nil })
+    if p then load(p) end
 end
 
 ------------------------------------------------------------------ drawing
@@ -226,8 +235,8 @@ local function layout()
             { "Open...", open, key = "Ctrl+O" },
             { "Save", function() save() end, key = "Ctrl+S" },
             { "Save as...", function()
-                local answer = ui.prompt(t, "Save picture", "Save as:", path or "documents/")
-                if answer and answer:match("%S") then save(resolve(answer)) end
+                local p = askSave()
+                if p then save(p) end
             end },
             { "-" },
             { "Close", function() if okToLose() then form.done = true end end },

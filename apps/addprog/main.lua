@@ -56,8 +56,19 @@ end
 local function layout()
     local w, h = t.getSize()
     form:clear()
-    form:add(ui.label({ x = 2, y = 1, text = "Pastebin code or link" }))
-    source = form:add(ui.input({ x = 2, y = 2, w = w - 2, placeholder = "e.g. n6T2tgzu" }))
+    form:add(ui.label({ x = 2, y = 1, text = "Pastebin code, link or a file" }))
+    source = form:add(ui.input({ x = 2, y = 2, w = w - 12, placeholder = "e.g. n6T2tgzu" }))
+    -- or a program already on this computer
+    form:add(ui.button({ x = w - 9, y = 2, text = "Browse", focusable = false, onClick = function()
+        local p = ui.fileDialog(t, { mode = "open", title = "Add a program from a file", ext = "lua", remember = "addprog" })
+        if not p then return end
+        source:set(p)
+        if name.value == "" then
+            local n = fs.getName(p):gsub("%.lua$", "")
+            name:set((n:gsub("^%l", string.upper)))
+        end
+        form:setFocus(name)
+    end }))
     form:add(ui.label({ x = 2, y = 4, text = "Name" }))
     name = form:add(ui.input({ x = 2, y = 5, w = w - 13, placeholder = "My Program", onEnter = add }))
     form:add(ui.button({ x = w - 8, y = 5, text = " Add ", onClick = add}))

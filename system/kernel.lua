@@ -846,7 +846,7 @@ function K.launchApp(id, args, monitor)
     return K.spawn({
         path = app.dir .. "/main.lua", name = app.name, app = id, args = args,
         window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
-            resizable = app.resizable, monitor = monitor },
+            resizable = app.resizable, monitor = monitor, style = app.style },
     })
 end
 
@@ -996,6 +996,9 @@ function K.makeApi(p)
             if p.win and type(title) == "string" then sys.wm.setTitle(p.win, title) end
         end,
         getTitle = function() return p.win and p.win.title end,
+        setSize = function(w, h)
+            if p.win and type(w) == "number" and type(h) == "number" then sys.wm.setSize(p.win, w, h) end
+        end,
         close = function()
             K.kill(p)
             error("Terminated", 0)
@@ -1086,6 +1089,23 @@ function K.makeApi(p)
     -- Ask for administrator rights (an admin signs it off). True if this program has them now.
     function A.elevate(reason) return K.elevate(p, reason) end
     function A.isAdmin() return p.admin == true or p.system == true end
+    -- The event log (/etc/events.log), for Event Viewer: administrators only.
+    function A.events()
+        if not isAdmin() then return nil, "Administrator rights needed" end
+        return privileged(function()
+            local f = orig.fs.exists(LOG) and orig.fs.open(LOG, "r")
+            if not f then return "" end
+            local text = f.readAll() or ""
+            f.close()
+            return text
+        end)
+    end
+    function A.clearEvents()
+        if not isAdmin() then return false, "Administrator rights needed" end
+        privileged(function() if orig.fs.exists(LOG) then orig.fs.delete(LOG) end end)
+        K.log("INFO", p.user .. " cleared the event log")
+        return true
+    end
     -- What's new: the release notes, /system/whatsnew.txt (anyone can read them).
     function A.whatsnew()
         return privileged(function()
@@ -1268,6 +1288,15 @@ function K.startSession(user)
     if user.admin then
         K.after(5, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
+    end
+    -- Sticky Notes come back (not for guests: theirs are wiped)
+    if not user.guest and K.apps.notes then
+        local hasNotes = privileged(function()
+            local dir = "/usr/" .. user.name .. "/.notes"
+            return orig.fs.isDir(dir) and #orig.fs.list(dir) > 0
+        end)
+        local sess = K.session
+        if hasNotes then K.after(0.5, function() if K.session == sess then K.launchApp("notes", { "::restore", n = 1 }) end end) end
     end
     -- announcements from Phoenix Software, for everyone signed in
     K.after(8, K.checkAnnouncement)

@@ -113,7 +113,6 @@ function ui.input(o)
     o.pos, o.scroll, o.focusable = #o.value, 0, true
     return setmetatable(o, Input)
 end
-function Input:set(v) self.value = v or ""; self.pos = #self.value; self.scroll = 0 end
 function Input:draw(t, _, focused)
     local w = self.w
     if self.pos - self.scroll >= w then self.scroll = self.pos - w + 1 end
@@ -128,10 +127,21 @@ function Input:draw(t, _, focused)
     else
         t.setTextColour(self.fg or colors.black)
     end
+    -- the whole value highlighted: the first key typed replaces it (like Windows)
+    if self.selected and #self.value > 0 then
+        t.setBackgroundColour(colors.lightBlue)
+        t.write(s)
+        t.setBackgroundColour(self.bg or colors.lightGray)
+        t.write((" "):rep(math.max(0, w - #s)))
+        return
+    end
     t.write(fit(s, w))
 end
+-- Highlight the whole value, so typing replaces it.
+function Input:selectAll() self.selected = #self.value > 0 end
 function Input:cursor() return self.x + self.pos - self.scroll, self.y end
 function Input:char(c)
+    if self.selected then self.selected = false self.value, self.pos, self.scroll = "", 0, 0 end
     c = c:gsub("[\r\n]", "")
     if self.maxLen and #self.value + #c > self.maxLen then c = c:sub(1, self.maxLen - #self.value) end
     if #c == 0 then return end
@@ -140,6 +150,16 @@ function Input:char(c)
     if self.onChange then self.onChange(self) end
 end
 function Input:key(k)
+    if self.selected then
+        if k == keys.backspace or k == keys.delete then
+            self.selected = false
+            self.value, self.pos, self.scroll = "", 0, 0
+            if self.onChange then self.onChange(self) end
+            return true
+        elseif k ~= keys.enter then
+            self.selected = false -- arrows and the like just keep the text
+        end
+    end
     if k == keys.backspace then
         if self.pos > 0 then
             self.value = self.value:sub(1, self.pos - 1) .. self.value:sub(self.pos + 1)
@@ -162,7 +182,11 @@ function Input:key(k)
     end
     return true
 end
-function Input:click(_, x) self.pos = clamp(self.scroll + x - self.x, 0, #self.value) end
+function Input:click(_, x)
+    self.selected = false
+    self.pos = clamp(self.scroll + x - self.x, 0, #self.value)
+end
+function Input:set(v) self.value = v or ""; self.pos = #self.value; self.scroll = 0; self.selected = false end
 
 -- List: { x, y, w, h, items, sel, onSelect, onOpen }. Items are strings or { text =, fg = }.
 local List = class(Widget)
@@ -803,6 +827,211 @@ function ui.document(t, title, text, buttons)
         bx = bx + #b + 5
     end
     form:setFocus(area)
+    return ui.run(form)
+end
+
+-- ui.fileDialog(target, opts) -> full path, or nil if cancelled
+-- The Open / Save box every app uses: a small file manager instead of typing a path.
+--   mode     "open" (default) or "save"
+--   title    e.g. "Save picture"
+--   ext      e.g. "nfp": only those files are listed (Show all lists everything), and
+--            Save adds it to a name typed without it
+--   name     the name to start with when saving, e.g. "picture"
+--   dir      the folder to start in (else the last one used, else Documents)
+--   remember a short key ("paint") so the box opens where it was last used for that
+-- Folders are listed first; tap a file to pick it, double-tap (or Open) to open it.
+-- On wide windows there's a list of places down the left (Home, Documents, Desktop,
+-- This computer, floppies); on narrow ones they're behind the Places button.
+function ui.fileDialog(t, o)
+    o = o or {}
+    local saving = o.mode == "save"
+    local W, H = t.getSize()
+    local user = (phoenix and phoenix.user and phoenix.user()) or "user"
+    local home = fs.isDir("/usr/" .. user) and ("/usr/" .. user) or "/"
+    local docs = fs.isDir(home .. "/documents") and (home .. "/documents") or home
+    local ext = o.ext and o.ext:lower()
+    local showAll = not ext
+    local key = o.remember and ("filedialog." .. o.remember)
+    local dir = o.dir
+    if not dir and key and settings then
+        local last = settings.get(key)
+        if type(last) == "string" and fs.isDir(last) then dir = last end
+    end
+    dir = "/" .. fs.combine(dir or docs, "")
+    if not fs.isDir(dir) then dir = docs end
+
+    local function places()
+        local out = {
+            { "Home", home }, { "Documents", docs },
+        }
+        if fs.isDir(home .. "/desktop") then out[#out + 1] = { "Desktop", home .. "/desktop" } end
+        out[#out + 1] = { "Computer", "/" }
+        if peripheral and disk then
+            for _, side in ipairs(peripheral.getNames()) do
+                if peripheral.getType(side) == "drive" and disk.hasData(side) then
+                    out[#out + 1] = { disk.getLabel(side) or ("Floppy (" .. side .. ")"), "/" .. disk.getMountPath(side) }
+                end
+            end
+        end
+        return out
+    end
+
+    local form = ui.form(t, { bg = colors.white })
+    local side = W >= 44 and 14 or 0 -- room for the places list?
+    local listX, listW = side + 1, W - side
+    local entries, list, nameBox, pathRow, placeList, placesShown
+    local function sizeOf(n)
+        if n >= 1024 then return ("%dK"):format(math.floor(n / 1024 + 0.5)) end
+        return n .. "B"
+    end
+    local function load()
+        entries = {}
+        local items = {}
+        local ok, names = pcall(fs.list, dir)
+        names = ok and names or {}
+        table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        local files = {}
+        for _, n in ipairs(names) do
+            if n:sub(1, 1) ~= "." then
+                local p = fs.combine(dir, n)
+                if fs.isDir(p) then
+                    entries[#entries + 1] = { name = n, dir = true }
+                    items[#items + 1] = { text = " \16 " .. n, fg = colors.blue }
+                elseif showAll or n:lower():match("%." .. ext .. "$") then
+                    files[#files + 1] = n
+                end
+            end
+        end
+        for _, n in ipairs(files) do
+            local size = sizeOf(fs.getSize(fs.combine(dir, n)))
+            local text = "   " .. n
+            local room = list.w - 1 - #text - #size
+            if room >= 1 then text = text .. (" "):rep(room) .. size end
+            entries[#entries + 1] = { name = n }
+            items[#items + 1] = { text = text }
+        end
+        if #entries == 0 then items[1] = { text = "   (nothing here)", fg = colors.gray } end
+        list:setItems(items)
+    end
+    local function go(path)
+        path = "/" .. fs.combine(path, "")
+        if fs.isDir(path) then dir = path load() end
+    end
+
+    -- picked: the full path the box hands back, after checks
+    local function finish(path)
+        if key and settings then
+            settings.set(key, "/" .. fs.getDir(fs.combine(path, "")))
+            pcall(settings.save)
+        end
+        form.result = path
+        form.done = true
+    end
+    local function confirm()
+        local name = nameBox.value:gsub("^%s+", ""):gsub("%s+$", "")
+        if name == "" then form:setFocus(nameBox) return end
+        local path = name:sub(1, 1) == "/" and name or fs.combine(dir, name)
+        path = "/" .. fs.combine(path, "")
+        if fs.isDir(path) then
+            go(path)
+            nameBox:set("")
+            return
+        end
+        if saving then
+            if ext and not path:lower():match("%." .. ext .. "$") then path = path .. "." .. ext end
+            if fs.isDir(path) then go(path) nameBox:set("") return end
+            if fs.exists(path) and ui.message(t, o.title or "Save",
+                fs.getName(path) .. " already exists. Replace it?", { "Replace", "Cancel" }) ~= 1 then
+                return
+            end
+            finish(path)
+        else
+            if not fs.exists(path) then
+                ui.message(t, o.title or "Open", "Can't find " .. fs.getName(path) .. ".")
+                return
+            end
+            finish(path)
+        end
+    end
+
+    -- title bar and the path row
+    form.paint = function()
+        t.setBackgroundColour(colors.blue)
+        t.setTextColour(colors.white)
+        t.setCursorPos(1, 1)
+        t.write(fit(" " .. (o.title or (saving and "Save" or "Open")), W))
+        t.setBackgroundColour(colors.white)
+        for y = 2, H do t.setCursorPos(1, y) t.write((" "):rep(W)) end
+        t.setBackgroundColour(colors.lightGray)
+        t.setTextColour(colors.black)
+        t.setCursorPos(1, 2)
+        t.write((" "):rep(W))
+        local shownDir = dir
+        if shownDir:sub(1, #home) == home and #home > 1 then shownDir = "~" .. shownDir:sub(#home + 1) end
+        local px = side > 0 and 5 or 14
+        t.setCursorPos(px, 2)
+        t.write(fit(shownDir, W - px))
+    end
+    form:add(ui.button({ x = 1, y = 2, w = 3, text = "\24", focusable = false,
+        onClick = function() if dir ~= "/" then go("/" .. fs.getDir(dir)) end end }))
+    local listTop, listBottom = 3, H - 3
+    if side > 0 then
+        placeList = form:add(ui.list({ x = 1, y = listTop, w = side - 1, h = listBottom - listTop + 1,
+            bg = colors.lightGray, items = {} }))
+        local pl = places()
+        local items = {}
+        for _, p in ipairs(pl) do items[#items + 1] = " " .. p[1] end
+        placeList:setItems(items)
+        placeList.onSelect = function(_, i) if pl[i] then go(pl[i][2]) end end
+    else
+        form:add(ui.button({ x = 5, y = 2, w = 8, text = "Places", focusable = false, onClick = function()
+            local pl = places()
+            local items = {}
+            for _, p in ipairs(pl) do
+                local target = p[2]
+                items[#items + 1] = { p[1], function() go(target) end }
+            end
+            ui.contextMenu(t, 5, 3, items)
+        end }))
+    end
+    list = form:add(ui.list({ x = listX, y = listTop, w = listW, h = listBottom - listTop + 1, items = {} }))
+    list.onSelect = function(_, i)
+        local e = entries[i]
+        if e and not e.dir then nameBox:set(e.name) nameBox:selectAll() end
+    end
+    list.onOpen = function(_, i)
+        local e = entries[i]
+        if not e then return end
+        if e.dir then go(fs.combine(dir, e.name)) else nameBox:set(e.name) confirm() end
+    end
+
+    -- name, then the buttons
+    form:add(ui.label({ x = 2, y = H - 2, text = "Name", fg = colors.gray }))
+    nameBox = form:add(ui.input({ x = 7, y = H - 2, w = W - 7 - (ext and (#ext + 3) or 1), value = o.name or "" }))
+    if ext then form:add(ui.label({ x = W - #ext - 2, y = H - 2, text = "." .. ext, fg = colors.gray })) end
+    nameBox.onEnter = confirm
+    local bx = 2
+    if saving then
+        form:add(ui.button({ x = bx, y = H, text = "New folder", focusable = false, onClick = function()
+            local n = ui.prompt(t, "New folder", "Folder name:", "")
+            if n and n:match("%S") then
+                local p = fs.combine(dir, n)
+                local ok, err = pcall(fs.makeDir, p)
+                if ok then go(p) else ui.message(t, "New folder", tostring(err)) end
+            end
+        end }))
+        bx = bx + 13
+    end
+    if ext then
+        local all = form:add(ui.checkbox({ x = bx, y = H, text = "All files", value = false }))
+        all.onChange = function(_, v) showAll = v load() end
+    end
+    local okText = saving and "Save" or "Open"
+    form:add(ui.button({ x = W - 12 - #okText, y = H, w = #okText + 2, text = okText, bg = colors.blue, fg = colors.white, onClick = confirm }))
+    form:add(ui.button({ x = W - 9, y = H, w = 8, text = "Cancel", onClick = function() form.done = true end }))
+    load()
+    form:setFocus(nameBox)
+    nameBox:selectAll()
     return ui.run(form)
 end
 

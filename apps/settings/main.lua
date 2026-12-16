@@ -6,7 +6,7 @@ local user, admin = phoenix.user()
 local form = ui.form(t)
 local pages = { "Personalise", "Users", "Updates", "Display" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
-if periphemu and phoenix.dev then pages[#pages + 1] = "Devices" end
+pages[#pages + 1] = "Devices" -- what's attached; dev builds in CraftOS-PC can add pretend ones too
 pages[#pages + 1] = "About" -- always last
 local function pageOf(name)
     for i, n in ipairs(pages) do if n == name then return i end end
@@ -115,41 +115,141 @@ end
 -- since a phone or tablet has no keyboard for the attach command.
 local SIDES = { "top", "bottom", "left", "right", "front", "back" }
 local devicesSel -- the side picked on the Devices page, kept when the page redraws
+-- Live details about one attached device, as short lines.
+local function describe(name)
+    local out = {}
+    local function add(l) out[#out + 1] = l end
+    local kind = peripheral.getType(name)
+    local function has(ty) return peripheral.hasType and peripheral.hasType(name, ty) end
+    local function call(m, ...)
+        local ok, a, b = pcall(peripheral.call, name, m, ...)
+        if ok then return a, b end
+    end
+    if kind == "monitor" then
+        local mw, mh = call("getSize")
+        add((call("isColour") and "Advanced monitor" or "Monitor (no colour)") .. ", " .. tostring(mw) .. " x " .. tostring(mh))
+        local d = phoenix.display.get()
+        for _, m in ipairs(d) do if m.side == name then add("Phoenix uses it: " .. ({ off = "not used", mirror = "Mirror", extend = "Extend", app = "One app" })[m.mode]) end end
+    elseif kind == "drive" then
+        if call("hasAudio") then add("Music disc: " .. tostring(call("getAudioTitle")))
+        elseif call("hasData") then
+            local mount = call("getMountPath")
+            add("Floppy: " .. (call("getDiskLabel") or "no name") .. " (/" .. tostring(mount) .. ")")
+            if mount then add(human(fs.getFreeSpace(mount) or 0) .. " free") end
+        else add("Disk drive, empty") end
+    elseif kind == "speaker" then
+        add("Speaker: plays at the system volume")
+    elseif kind == "modem" then
+        add(call("isWireless") and "Wireless modem" or "Wired modem")
+        local remote = call("getNamesRemote")
+        if type(remote) == "table" then add(#remote .. " devices on its network") end
+    elseif kind == "printer" then
+        add("Printer: paper " .. tostring(call("getPaperLevel")) .. ", ink " .. tostring(call("getInkLevel")))
+    elseif kind == "computer" or kind == "turtle" then
+        add((kind == "turtle" and "Turtle" or "Computer") .. " #" .. tostring(call("getID")) .. (call("getLabel") and (" " .. call("getLabel")) or ""))
+        add(call("isOn") and "Switched on" or "Switched off")
+    end
+    if has("inventory") then
+        local size, items = call("size"), call("list")
+        if type(items) == "table" then
+            local used, count, totals = 0, 0, {}
+            for _, it in pairs(items) do
+                used, count = used + 1, count + it.count
+                local n = it.name:gsub("^.-:", ""):gsub("_", " ")
+                totals[n] = (totals[n] or 0) + it.count
+            end
+            add("Storage: " .. used .. " of " .. tostring(size) .. " slots, " .. count .. " items")
+            local top = {}
+            for n, c in pairs(totals) do top[#top + 1] = { n, c } end
+            table.sort(top, function(a, b) return a[2] > b[2] end)
+            for i = 1, math.min(3, #top) do add("  " .. top[i][2] .. " x " .. top[i][1]) end
+        end
+    end
+    if has("energy_storage") then
+        local e, cap = call("getEnergy"), call("getEnergyCapacity")
+        if e and cap and cap > 0 then add(("Energy: %d / %d FE (%d%%)"):format(e, cap, math.floor(e / cap * 100))) end
+    end
+    if has("fluid_storage") then
+        local tanks = call("tanks")
+        if type(tanks) == "table" then
+            for _, tk in pairs(tanks) do add("Fluid: " .. tk.amount .. " mB " .. tk.name:gsub("^.-:", "")) end
+        end
+    end
+    if #out == 0 then add(tostring(kind)) end
+    return out
+end
+
 build[5] = function(x, w, h)
     heading(x, "Devices")
-    local items = {}
-    for _, side in ipairs(SIDES) do
-        local kind = peripheral.getType(side)
-        items[#items + 1] = { text = " " .. side .. (" "):rep(8 - #side) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
-    end
-    local list = form:add(ui.list({ x = x, y = 4, w = w, h = #SIDES, items = items, bg = colors.lightGray, sel = devicesSel or 1 }))
-    -- Adds to the side picked in the list; if that side is taken, says so.
-    local function add(kind)
-        local side = SIDES[list.sel]
-        if not side then ui.message(t, "Devices", "Pick a side in the list first.") return end
-        if peripheral.isPresent(side) then
-            ui.message(t, "Devices", side .. " already has a " .. tostring(peripheral.getType(side)) .. ". Remove it first, or pick an empty side.")
-            return
+    -- what's attached (by side or over a wired network); dev builds in CraftOS-PC also
+    -- list the empty sides, to add pretend devices to
+    local names = peripheral.getNames()
+    table.sort(names)
+    local testing = periphemu and phoenix.dev
+    if testing then
+        for _, side in ipairs(SIDES) do
+            if not peripheral.isPresent(side) then names[#names + 1] = side end
         end
-        if not periphemu.create(side, kind) then ui.message(t, "Devices", "Couldn't add a " .. kind .. " on " .. side .. ".") end
-        devicesSel = list.sel
-        rebuild()
     end
-    if not admin then
-        form:add(ui.label({ x = x, y = 10, w = w, text = "Administrators can add devices.", fg = colors.gray }))
-        unlockButton(x, 11)
+    if #names == 0 then
+        form:add(ui.label({ x = x, y = 4, w = w, text = "Nothing attached.", fg = colors.gray }))
+        for i, l in ipairs(ui.wrap("Put a monitor, disk drive, speaker, modem or chest next to the computer and it shows up here.", w)) do
+            form:add(ui.label({ x = x, y = 5 + i, w = w, text = l, fg = colors.gray }))
+        end
         return
     end
-    form:add(ui.label({ x = x, y = 10, text = "Pick a side, then:", fg = colors.gray }))
-    form:add(ui.button({ x = x, y = 11, text = "+ Speaker", onClick = function() add("speaker") end }))
-    form:add(ui.button({ x = x + 12, y = 11, text = "+ Modem", onClick = function() add("modem") end }))
-    form:add(ui.button({ x = x, y = 12, text = "+ Monitor", onClick = function() add("monitor") end }))
-    form:add(ui.button({ x = x + 12, y = 12, text = "+ Drive", onClick = function() add("drive") end }))
-    form:add(ui.button({ x = x, y = 13, text = "Remove", onClick = function()
-        local side = SIDES[list.sel]
+    local items = {}
+    for _, n in ipairs(names) do
+        local kind = peripheral.getType(n)
+        items[#items + 1] = { text = " " .. n .. (" "):rep(math.max(1, 8 - #n)) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
+    end
+    devicesSel = math.min(devicesSel or 1, #names)
+    local lh = math.min(#names, 4)
+    form:add(ui.list({ x = x, y = 4, w = w, h = lh, items = items, bg = colors.lightGray, sel = devicesSel,
+        onSelect = function(_, i) devicesSel = i end }))
+    -- details of the one picked, worked out each time the page is drawn (so they're live)
+    local top = 4 + lh + 1
+    local bottom = testing and h - 3 or h - 1
+    form:add({
+        x = x, y = top, w = w, h = bottom - top + 1, hit = function() return false end,
+        draw = function(_, tt)
+            local name = names[devicesSel]
+            local lines = (name and peripheral.isPresent(name)) and describe(name) or { "Nothing on this side." }
+            for i = 1, bottom - top + 1 do
+                tt.setCursorPos(x, top + i - 1)
+                tt.setBackgroundColour(colors.white)
+                tt.setTextColour(i == 1 and colors.black or colors.gray)
+                tt.write(ui.fit(lines[i] or "", w))
+            end
+        end,
+    })
+    if not testing then return end
+    if not admin then
+        unlockButton(x, h - 1)
+        return
+    end
+    -- CraftOS-PC: pretend devices, on the side picked (or the first free one)
+    local function add(kind)
+        local side = names[devicesSel]
+        if not side or peripheral.isPresent(side) or not ({ top = 1, bottom = 1, left = 1, right = 1, front = 1, back = 1 })[side] then
+            side = nil
+            for _, s2 in ipairs(SIDES) do if not peripheral.isPresent(s2) then side = s2 break end end
+        end
+        if not side then ui.message(t, "Devices", "Every side has something on it already.") return end
+        if not periphemu.create(side, kind) then ui.message(t, "Devices", "Couldn't add a " .. kind .. " on " .. side .. ".") end
+        rebuild()
+    end
+    form:add(ui.button({ x = x, y = h - 1, text = "Add test device", onClick = function()
+        local items2 = {}
+        for _, k in ipairs({ "speaker", "modem", "monitor", "drive", "printer" }) do
+            items2[#items2 + 1] = { k:sub(1, 1):upper() .. k:sub(2), function() add(k) end }
+        end
+        ui.contextMenu(t, x, h - 7, items2)
+    end }))
+    form:add(ui.button({ x = x + 18, y = h - 1, text = "Remove", onClick = function()
+        local side = names[devicesSel]
         if side and peripheral.isPresent(side) then
             periphemu.remove(side)
-            devicesSel = list.sel
             rebuild()
         end
     end }))

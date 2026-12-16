@@ -197,6 +197,13 @@ def main():
     e.double_click(p[0] + 2, p[1], settle=0.5)
     check("aaron - Files" in text(e) and "documents" in text(e), "Home opens your home folder")
     shot(e, "05_files")
+    with open(os.path.join(root, "usr", "aaron", "saved-elsewhere.txt"), "w") as f:
+        f.write("hi")
+    e.run(3)
+    check("saved-elsewhere.txt" in text(e), "a file saved by something else shows up in the open folder by itself")
+    os.remove(os.path.join(root, "usr", "aaron", "saved-elsewhere.txt"))
+    e.run(3)
+    check("saved-elsewhere.txt" not in text(e), "and disappears when it's deleted")
 
     menu(e, "Shell")
     check("Phoenix OS Shell" in text(e), "Shell opens from the Start menu")
@@ -316,7 +323,9 @@ def main():
     shot(e, "13b_editor_menu")
     e.click(p[0] + 2, p[1])
     ctrl("s")
-    check("Save as:" in text(e), "Ctrl+S on a new file asks where to save")
+    check("Untitled.txt" in text(e) and "Documents" in text(e) and " Save " in text(e),
+          "Ctrl+S on a new file opens the Save box in Documents")
+    shot(e, "13c_save_dialog")
     for _ in range(12):
         e.key("backspace", settle=0.01)
     e.type("hello.txt")
@@ -547,7 +556,14 @@ def main():
 
     # ---- sign out, sign in as the standard user
     menu(e, "Sign out")
-    check("aaron" in text(e) and "olivia" in text(e) and "Choose your account" in text(e), "Sign out shows everyone's tiles")
+    check("aaron" in text(e) and "olivia" in text(e) and "Tap your account" in text(e), "Sign out shows everyone's tiles")
+    check("Password" not in text(e), "the password box stays hidden until an account is tapped")
+    shot(e, "50_tiles_no_box")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if " olivia " in (" " + r + " ") and i < e.h - 2)
+    e.click(rows[y].find("olivia") + 1, y + 1, settle=0.3)
+    check("Tap your account" not in text(e) and e.dump()[2][e.screen().index(next(r for r in e.screen() if "olivia" in r)) + 2].count("8") > 10, "tapping an account shows its password box")
+    shot(e, "51_tiles_box")
     shot(e, "16_sign_in")
     sign_in(e, "olivia", "bad")
     check("password isn't right" in text(e), "bad sign-in is refused")
@@ -698,6 +714,9 @@ def main():
     e.click(p[0] + 1, p[1], settle=0.2)
     p = e.find(" Save ")
     e.click(p[0] + 1, p[1], settle=0.3)
+    check("Save picture" in text(e) and "picture" in text(e) and ".nfp" in text(e) and "New folder" in text(e),
+          "Save opens the Save box with a name ready")
+    shot(e, "49_save_dialog")
     e.type("art")
     e.key("enter", settle=0.5)
     art = os.path.join(root, "usr", "aaron", "documents", "art.nfp")
@@ -705,6 +724,17 @@ def main():
     rows = open(art).read().split("\n")
     check(len(rows) >= 9 and "e" in rows[2] and rows[8].count("4") > 10, "the saved picture has the red line on yellow")
     check("art.nfp - Paint" in text(e), "the title shows the file name")
+    p = e.find(" File ")
+    e.click(p[0] + 1, p[1], settle=0.2)
+    p = e.find(" Open... ")
+    e.click(p[0] + 1, p[1], settle=0.3)
+    check("Open picture" in text(e) and "art.nfp" in text(e) and "Home" in text(e) and "Computer" in text(e),
+          "Open shows the pictures there, with places down the side")
+    shot(e, "49_open_dialog")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if "art.nfp" in r and i > 2)
+    e.double_click(rows[y].find("art.nfp") + 2, y + 1, settle=0.5)
+    check("art.nfp - Paint" in text(e) and "Open picture" not in text(e), "double-tapping a picture opens it")
     p = e.find(" File ")
     e.click(p[0] + 1, p[1], settle=0.2)
     p = e.find(" Close ")
@@ -1045,7 +1075,7 @@ def main():
     GROUPED["Add Program"] = "Utilities"
     menu(e, "Add Program")
     e.run(0.5)
-    check("Pastebin code or link" in text(e), "Add Program opens")
+    check("Pastebin code, link or a file" in text(e) and "Browse" in text(e), "Add Program opens, with Browse for a file")
     e.type("abc123")
     e.key("tab")
     e.type("Windowed")
@@ -1217,7 +1247,7 @@ def main():
     e.click(p[0] + 1, p[1], settle=0.3)
     check("Username box" in text(e), "and it switches to the username box")
     menu(e, "Sign out")
-    check("Username" in text(e) and "Password" in text(e) and "Choose your account" not in text(e), "the sign-in screen then asks for a username")
+    check("Username" in text(e) and "Password" in text(e) and "Tap your account" not in text(e), "the sign-in screen then asks for a username")
     shot(e, "31_sign_in_text")
     sign_in(e, "aaron", "hunter2")
     check(desktop(e), "and signing in that way works")
@@ -1439,6 +1469,90 @@ def main():
         e.png_monitor("right", os.path.join(SHOTS, "47_monitor_app.png"))
     shot(e, "47_display_app")
     close("Settings")
+
+    # ---- 0.4.3: Devices, Event Viewer, Minesweeper, Solitaire, Sticky Notes
+    GROUPED.update({"Minesweeper": "Games", "Solitaire": "Games", "Sticky Notes": "Programs", "Event Viewer": "Utilities"})
+    e.set_disk("left", label="Backups", mount="disk", settle=0.5)
+    if e.find(" Ignore "):
+        p = e.find(" Ignore ")
+        e.click(p[0] + 2, p[1], settle=0.3)
+    menu(e, "Settings")
+    p = e.find(" Devices")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("left" in text(e) and "drive" in text(e) and "right" in text(e) and "monitor" in text(e),
+          "Settings > Devices lists what's attached")
+    p = e.find(" left ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("Floppy: Backups" in text(e), "picking one shows live details")
+    shot(e, "52_devices")
+    close("Settings")
+
+    menu(e, "Event Viewer")
+    check("Event Viewer" in text(e) and "Warnings" in text(e) and "events" in text(e), "Event Viewer opens for an administrator")
+    p = e.find(" Warnings ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("Failed sign-in" in text(e) or "Failed" in text(e), "Warnings shows the failed sign-ins from earlier")
+    shot(e, "53_event_viewer")
+    close("Event Viewer")
+
+    menu(e, "Minesweeper")
+    check("Dig" in text(e) and "New" in text(e) and "Easy" in text(e), "Minesweeper opens")
+    rows = e.dump()[2]
+    by = next(i for i, r in enumerate(rows) if "55dd55dd" in r or "dd55dd55" in r)
+    bx = min(x for x in (rows[by].find("55dd55dd"), rows[by].find("dd55dd55")) if x >= 0)
+    e.click(bx + 9, by + 5, settle=0.3)
+    after = e.dump()[2]
+    check(any("0" in r[bx:bx + 18] for r in after[by:by + 9]), "tapping a square digs (and opens the empty area round it)")
+    p = e.find(" Dig ")
+    e.click(p[0] + 1, p[1], settle=0.2)
+    check(" Flag " in text(e), "the Dig button switches to Flag for touch screens")
+    shot(e, "54_minesweeper")
+    close("Minesweeper")
+
+    menu(e, "Solitaire")
+    check("New game" in text(e) and "0 moves" in text(e), "Solitaire deals a game")
+    shot(e, "55_solitaire_start")
+    rows = e.dump()[0]
+    y = next(i for i, r in enumerate(rows) if "\x7f\x7f\x7f\x7f" in r)
+    x = rows[y].find("\x7f\x7f\x7f\x7f")
+    e.click(x + 2, y + 1, settle=0.3)
+    check("1 moves" in text(e), "tapping the deck turns a card over")
+    shot(e, "55_solitaire")
+
+    menu(e, "Sticky Notes")
+    check(any("111111111111" in r for r in e.dump()[2]) and "Sticky note" not in text(e),
+          "Sticky Notes opens a new note with no frame or title bar")
+    e.type("Buy more redstone")
+    e.run(3)
+    note = os.path.join(sec, "usr", "aaron", ".notes", "note-1.txt")
+    check(os.path.isfile(note) and open(note).read() == "Buy more redstone", "the note saves itself as you type")
+    shot(e, "56_sticky_note")
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(2)
+    check("Buy more redstone" in text(e), "notes come back when you sign in")
+    check("Buy more" not in text(e).split("\n")[-1], "notes stay off the taskbar")
+    rows = e.dump()[2]
+    ny = next(i for i, r in enumerate(rows) if "111111111111" in r)
+    nx = rows[ny].find("111111111111")
+    e.drag(nx + 8, ny + 1, nx + 2, ny + 3)
+    rows2 = e.dump()[2]
+    check(rows2[ny + 2][nx - 6:nx + 6].count("1") >= 6, "dragging the note's top strip moves it")
+    shot(e, "56b_note_moved")
+    gx, gy = nx - 6 + 23, ny + 2 + 8 # the bottom-right corner (0-based)
+    check(e.dump()[1][gy][gx] == "1", "the note has a resize corner")
+    e.drag(gx + 1, gy + 1, gx + 7, gy + 3)
+    e.run(1)
+    rows3 = e.dump()[2]
+    check(rows3[ny + 2].count("1") >= 30, "dragging the corner makes the note bigger")
+    size = os.path.join(sec, "usr", "aaron", ".notes", "note-1.size")
+    check(os.path.isfile(size) and open(size).read() == "30 11", "and it remembers the size")
+    shot(e, "56c_note_resized")
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(2)
+    check(any(r.count("1") >= 30 and "111111111111111111111111111111" in r for r in e.dump()[2][:-1]),
+          "the note comes back at that size")
 
     # ---- announcements: a message on GitHub shows once to each user, as plain text
     ann_web = os.path.join(tmp, "annweb")

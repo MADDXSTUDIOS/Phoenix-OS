@@ -63,6 +63,7 @@ end
 local function content(win)
     local aw, ah = area(win)
     if win.kiosk then return 1, 1, aw, ah end
+    if win.bare then return win.x, win.y, win.w, win.h end
     if isMax(win) then return 1, 2, aw, ah - 1 end
     return win.x + 1, win.y + 1, win.w - 2, win.h - 2
 end
@@ -111,7 +112,12 @@ function WM.create(proc, o)
         title = type(o.title) == "string" and o.title or proc.name,
         minW = num(o.minW, 18, 12, W), minH = num(o.minH, 5, 4, D),
         fixed = o.resizable == false,
+        -- "bare": no frame or title bar (Sticky Notes): the program draws everything, and
+        -- dragging its top row moves the window. Not on the taskbar either.
+        bare = o.style == "bare",
     }
+    -- (it can still be resized with the bottom-right corner, which the program marks)
+    if win.bare then win.fixed, win.noTaskbar, win.grip = true, true, o.resizable ~= false end
     nextId = nextId + 1
     -- On a big screen windows open a bit roomier than their standard size.
     local grow = WM.big and 1.3 or 1
@@ -182,6 +188,16 @@ function WM.toggleMax(win)
     WM.dirty = true
 end
 
+-- a program setting its own window's size (Sticky Notes coming back at the size you left it)
+function WM.setSize(win, w, h)
+    if isMax(win) or win.kiosk then return end
+    local aw, ah = area(win)
+    win.w = clamp(math.floor(w), win.minW, math.max(win.minW, aw - win.x + 1))
+    win.h = clamp(math.floor(h), win.minH, math.max(win.minH, ah - win.y + 1))
+    fitBuffer(win, false) -- the program asked, so it's running: it knows its size changed
+    WM.dirty = true
+end
+
 function WM.setTitle(win, title)
     win.title = title
     WM.dirty = true
@@ -222,7 +238,7 @@ local function rowOf(win, y)
     local x, y0, w, h = outer(win)
     local ry = y - y0
     if ry < 0 or ry >= h then return nil end
-    if win.kiosk then return x, win.buf.getLine(ry + 1) end
+    if win.kiosk or win.bare then return x, win.buf.getLine(ry + 1) end
     if ry == 0 then return x, titleRow(win, w) end
     if isMax(win) then return x, win.buf.getLine(ry) end
     local edge = hexOf[win == WM.active and theme.titleActive or theme.titleInactive]
@@ -361,7 +377,8 @@ end
 local function part(win, x, y)
     local wx, wy, w, h = outer(win)
     local rx, ry = x - wx, y - wy
-    if win.kiosk then return "content" end
+    if win.bare and win.grip and x == win.x + win.w - 1 and y == win.y + win.h - 1 then return "resize" end
+    if win.kiosk or win.bare then return "content" end
     if ry == 0 then
         local n = w
         for _, b in ipairs(titleButtons(win)) do
@@ -391,6 +408,10 @@ local function mouse(name, a, x, y)
     if name == "mouse_drag" then
         if drag then
             local win = drag.win
+            if drag.pending then
+                -- it's a drag after all: the program doesn't get the rest of it
+                drag.pending, mouseTarget = nil, nil
+            end
             if drag.mode == "move" then
                 win.x = clamp(x - drag.ox, 3 - win.w, W - 2)
                 win.y = clamp(y - drag.oy, 1, D)
@@ -412,6 +433,7 @@ local function mouse(name, a, x, y)
         end
         return
     elseif name == "mouse_up" then
+        if drag and drag.pending and mouseTarget then toProc(mouseTarget, name, a, x, y) end
         if drag then drag = nil
         elseif mouseTarget then toProc(mouseTarget, name, a, x, y)
         elseif deskMouse then sys.desktop.release(x, y) end
@@ -464,6 +486,11 @@ local function mouse(name, a, x, y)
     if where == "content" then
         mouseTarget = win
         toProc(win, name, a, x, y)
+        -- a frameless window moves when its top row is dragged (a tap there still
+        -- reaches the program, for its own buttons)
+        if win.bare and y == win.y and a == 1 then
+            drag = { win = win, mode = "move", ox = x - win.x, oy = 0, pending = true }
+        end
     elseif where == "close" then
         sys.kernel.kill(win.proc)
     elseif where == "max" then

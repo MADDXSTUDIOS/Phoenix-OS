@@ -31,20 +31,13 @@ local function load(p)
     return true
 end
 
--- Ask where to save. Relative names go in the user's documents folder.
+-- Ask where to save, with the Save box (it asks before replacing a file).
 local function askPath(title)
-    local default = path or "documents/" .. name() .. (path and "" or ".txt")
-    local p = ui.prompt(t, title, "Save as:", default)
-    if not p or not p:match("%S") then return nil end
-    if p:sub(1, 1) ~= "/" then p = shell.resolve(p) end
-    if fs.isDir(p) then
-        ui.message(t, title, p .. " is a folder.")
-        return nil
-    end
-    if fs.exists(p) and "/" .. fs.combine(p, "") ~= path then
-        if ui.message(t, title, fs.getName(p) .. " already exists. Replace it?", { "Replace", "Cancel" }) ~= 1 then return nil end
-    end
-    return p
+    return ui.fileDialog(t, {
+        mode = "save", title = title, remember = "editor",
+        name = path and fs.getName(path) or (name() .. ".txt"),
+        dir = path and ("/" .. fs.getDir(path)) or nil,
+    })
 end
 
 local function save(as)
@@ -84,13 +77,9 @@ end
 
 local function open()
     if not okToDiscard() then return end
-    local p = ui.prompt(t, "Open", "File to open:", "documents/")
-    if not p or not p:match("%S") then return end
-    if p:sub(1, 1) ~= "/" then p = shell.resolve(p) end
-    if not fs.exists(p) or fs.isDir(p) then
-        ui.message(t, "Open", "There's no file called " .. p .. ".")
-        return
-    end
+    local p = ui.fileDialog(t, { mode = "open", title = "Open", remember = "editor",
+        dir = path and ("/" .. fs.getDir(path)) or nil })
+    if not p then return end
     local ok, err = load(p)
     if not ok then ui.message(t, "Open", err) return end
     setPath(p)

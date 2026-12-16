@@ -36,7 +36,19 @@ local function try(fn, ...)
 end
 
 ------------------------------------------------------------------ listing
+-- What's in the open folder when it was last listed, so changes made elsewhere (a
+-- file saved from Editor, say) can be spotted and shown.
+local seen
+local function snapshot()
+    if pcMode() or binMode then return nil end
+    local ok, names = pcall(fs.list, dir)
+    if not ok then return nil end
+    table.sort(names)
+    return dir .. "|" .. table.concat(names, "|")
+end
+
 local function load()
+    seen = snapshot()
     local w = t.getSize()
     entries = {}
     local items = {}
@@ -435,8 +447,23 @@ end
 
 form.onResize = layout
 -- disks going in and out: keep This Computer up to date
-form.onEvent = function(ev)
+-- What's in the open folder, so changes made elsewhere (a file saved from Editor,
+-- say) show up by themselves.
+local watch = os.startTimer(2)
+form.onEvent = function(ev, id)
     if pcMode() and (ev == "disk" or ev == "disk_eject" or ev == "peripheral" or ev == "peripheral_detach") then load() end
+    if ev == "timer" and id == watch then
+        watch = os.startTimer(2)
+        local now = snapshot()
+        if now and seen and now ~= seen then
+            -- same folder, different contents: list it again, keeping the selection if possible
+            local keep = list.sel > 0 and entries[list.sel] and entries[list.sel].name
+            load()
+            if keep then
+                for i, e in ipairs(entries) do if e.name == keep then list:select(i) break end end
+            end
+        end
+    end
 end
 form.onKey = function(k)
     if k == keys.backspace then up() return true end

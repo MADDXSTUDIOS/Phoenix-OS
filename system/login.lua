@@ -114,10 +114,10 @@ local function passwordRow(form, W, y, onGo)
     local w = math.min(24, W - 8)
     local x = math.floor((W - w - 4) / 2) + 1
     local pass = form:add(ui.input({ x = x, y = y, w = w, mask = "\7", maxLen = 32, placeholder = "Password" }))
-    form:add(ui.button({ x = x + w + 1, y = y, text = "\16", bg = theme.start, fg = colors.white, onClick = onGo }))
+    local go = form:add(ui.button({ x = x + w + 1, y = y, text = "\16", bg = theme.start, fg = colors.white, onClick = onGo }))
     local msg = form:add(ui.label({ x = 2, y = y + 1, w = W - 2, text = "", align = "centre", fg = colors.yellow, bg = BG }))
     pass.onEnter = onGo
-    return pass, msg
+    return pass, msg, go
 end
 
 -- A white panel for the text-style screens; returns its x, y.
@@ -234,13 +234,13 @@ local function showProfiles()
     local users = sys.users.list()
     table.sort(users, function(a, b) return a.name < b.name end)
     if sys.kernel.guestEnabled() then users[#users + 1] = { name = "guest", guest = true } end
-    local chosen = (#users == 1 and not users[1].guest) and users[1].name or nil
+    local chosen -- nobody until a tile is tapped: then the password box appears under it
     show(function(form, W, H)
         local tileW = 13
         local perRow = math.max(1, math.min(#users, math.floor((W - 2) / tileW)))
         local rowsOfTiles = math.ceil(#users / perRow)
         local tilesTop = centredTop(H, rowsOfTiles * 5 + 2) -- tiles, then the password and message
-        local pass, msg
+        local pass, msg, go
 
         -- The tiles: avatar and name; the chosen one is highlighted.
         local tiles = { x = 1, y = tilesTop, spots = {} }
@@ -279,7 +279,7 @@ local function showProfiles()
                     chosen = s.name
                     msg.text = ""
                     pass:set("")
-                    pass.hidden = false
+                    pass.hidden, go.hidden = false, false
                     form:setFocus(pass)
                 end
             end
@@ -292,9 +292,10 @@ local function showProfiles()
             local account = sys.users.verify(chosen, pass.value)
             if account then signedIn(account) else failed(chosen, pass, msg, form, "That password isn't right") end
         end
-        pass, msg = passwordRow(form, W, passY, signIn)
-        if not chosen then msg.text = "Choose your account" end
-        form:setFocus(chosen and pass or tiles)
+        pass, msg, go = passwordRow(form, W, passY, signIn)
+        pass.hidden, go.hidden = true, true
+        msg.text = "Tap your account to sign in"
+        form:setFocus(tiles)
     end)
 end
 

@@ -1,4 +1,14 @@
-# id = 0.4.2
+# id = 0.4.3
+## 0.4.3
+- New Open and Save boxes: a little file manager instead of typing a path. Places down the side (Home, Documents, Desktop, Computer, floppies), folders and files with sizes, New folder, and it asks before replacing a file. Used by Paint, Editor, Text Viewer and Add Program.
+- Add Program can add a program that's already on the computer: tap Browse.
+- Sign-in tiles: the password box only appears once you tap your account.
+- Settings > Devices, for everyone: everything attached, with live details (what's on a floppy, a chest's contents, a battery's charge, a monitor's size).
+- New: Event Viewer (Utilities, for administrators): sign-ins, failed passwords, Allow / Block answers, updates.
+- New games: Minesweeper and Solitaire (Start > Games), made for touch: no right-click or dragging needed.
+- New: Sticky Notes (Start > Programs). Just the note: + for another, x to close, drag the top to move it, drag the bottom-right corner to resize it. They save as you type, come back every time you sign in, and an empty note deletes itself when closed.
+- Files notices new, changed and deleted files in the folder you've got open, so something you've just saved shows up without leaving the folder.
+
 ## 0.4.2
 - Announcements: now and then Phoenix Software may post a message (like Merry Christmas). It pops up once for each person, and OK puts it away.
 

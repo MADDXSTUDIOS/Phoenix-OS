@@ -37,6 +37,17 @@ end
 
 -- Download the program and check it's Lua. Returns the code, or nil and why not.
 function I.fetch(source)
+    -- a program already on this computer (picked with Browse in Add Program)
+    if type(source) == "string" and source:sub(1, 1) == "/" then
+        if not fs.exists(source) or fs.isDir(source) then return nil, "Can't find " .. source end
+        local f = fs.open(source, "r")
+        local code = f.readAll() or ""
+        f.close()
+        if code == "" then return nil, "That file is empty" end
+        local fn, perr = load(code, "=program", "t", {})
+        if not fn then return nil, "That isn't a Lua program (" .. tostring(perr) .. ")" end
+        return code, source
+    end
     if not http then return nil, "The internet (http) is turned off on this server" end
     local url, err = I.resolve(source)
     if not url then return nil, err end

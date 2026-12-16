@@ -26,8 +26,9 @@ local function load(p)
 end
 
 local function open()
-    local p = ui.prompt(t, "Open", "File to view:", path or "documents/")
-    if p and p:match("%S") then load(p) end
+    local p = ui.fileDialog(t, { mode = "open", title = "Open", remember = "viewer",
+        dir = path and ("/" .. fs.getDir(path)) or nil })
+    if p then load(p) end
 end
 
 local function edit()
