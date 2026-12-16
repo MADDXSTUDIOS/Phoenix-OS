@@ -1,4 +1,7 @@
-# id = 0.4.1
+# id = 0.4.2
+## 0.4.2
+- Announcements: now and then Phoenix Software may post a message (like Merry Christmas). It pops up once for each person, and OK puts it away.
+
 ## 0.4.1
 - Tapping a desktop icon puts a highlight box around it, and Start menu items light up when you tap them, like Windows.
 

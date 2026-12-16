@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.4.1-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.4.2-dev**.
 
 ## What's in it
 
@@ -107,6 +107,11 @@ A standard (non-advanced) computer, turtle or pocket computer shows a
 - **Hardening:** recovery needs an administrator; floppies can't run a startup file instead of
   Phoenix; 5 wrong passwords lock an account for 30 seconds and longer after that; programs
   ask before shutting down or restarting; a program's colours stay inside its own window.
+- **Announcements:** put `announcement.txt` on a branch (`main` reaches everyone; `dev` only
+  development builds following dev) and every signed-in user on that branch sees it once (checked at sign-in and every 5 minutes). Lines at the top: `# id = ...` (change it
+  for each new message), `# title = ...`, optional `# until = YYYY-MM-DD` and
+  `# editions = standard, enterprise`; the message goes underneath. It's only shown as
+  text. Delete the file (or leave the id the same) and nothing new shows.
 - **Licence:** the Phoenix Software licence (`system/eula.txt`) is agreed to in the installer,
   can be read in Settings > About, and Ember Store apps can show their own (`eula` in apps.cfg).
 - **Apps:** Files, Shell, Editor, Settings (system info, desktop colour, clock, users and passwords),

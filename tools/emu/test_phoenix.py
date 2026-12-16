@@ -1440,6 +1440,39 @@ def main():
     shot(e, "47_display_app")
     close("Settings")
 
+    # ---- announcements: a message on GitHub shows once to each user, as plain text
+    ann_web = os.path.join(tmp, "annweb")
+    os.makedirs(ann_web)
+    def announce(body):
+        with open(os.path.join(ann_web, "announcement.txt"), "w") as f:
+            f.write(body)
+    ann = os.path.join(tmp, "ann")
+    install(ann)
+    e = Emu(LUA, ann, http_dir=ann_web, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/")
+    e.boot()
+    e.run(2)
+    e.type("aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1)
+    e.run(10)
+    check(desktop(e) and "Merry" not in text(e), "no announcement file, no popup")
+    announce("# id = xmas-2026\n# title = Merry Christmas!\n# until = 2999-01-01\n"
+             "Merry Christmas from Phoenix Software!\n\nHave a good one.\n")
+    e.run(310)
+    check("Merry Christmas!" in text(e) and "Merry Christmas from Phoenix" in text(e), "a new announcement pops up within 5 minutes")
+    shot(e, "48_announcement")
+    p = e.find(" OK ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("Merry Christmas!" not in text(e), "OK closes it")
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "pw")
+    e.run(12)
+    check("Merry Christmas!" not in text(e), "and it isn't shown again to the same person")
+    announce("# id = ny-2027\n# title = Happy New Year\n# editions = enterprise\nOnly for Enterprise.\n")
+    e.run(310)
+    check("Happy New Year" not in text(e), "a message for another edition isn't shown")
+    announce("# id = expired\n# title = Old news\n# until = 2000-01-01\nToo late.\n")
+    e.run(310)
+    check("Old news" not in text(e), "an expired message isn't shown")
+
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")
     used = os.path.getsize(os.path.join(REPO, "startup.lua")) + sum(

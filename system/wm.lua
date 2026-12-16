@@ -513,11 +513,12 @@ function WM.size() return W, H end
 function WM.desk() return D, B end
 
 -- A small message window owned by the system.
-function WM.alert(title, text)
+function WM.alert(title, text, maxLines)
     if not sys.kernel.session then return end
     local ui = sys.ui
     local lines = ui.wrap(text, 34)
-    while #lines > 8 do lines[#lines] = nil end
+    maxLines = math.min(maxLines or 8, math.max(3, D - 7))
+    while #lines > maxLines do lines[#lines] = nil end
     -- Always spawned as the system, even if a program's call led here.
     sys.kernel.privileged(sys.kernel.spawn, {
         name = "Message", system = true,

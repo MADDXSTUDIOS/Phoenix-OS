@@ -1269,6 +1269,9 @@ function K.startSession(user)
         K.after(5, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
     end
+    -- announcements from Phoenix Software, for everyone signed in
+    K.after(8, K.checkAnnouncement)
+    K.scheduleAnnouncements(K.session)
     -- What's new: shown once per user after an update (not to guests or brand-new accounts)
     local id = whatsNewId()
     local seen = K.getSetting("whatsnew.seen")
@@ -1312,6 +1315,75 @@ function K.diskEvent(name, side)
         })
     end
     if toast then toast.diskSide = side end
+end
+
+-- Announcements: a message from Phoenix Software to every computer ("Merry Christmas!").
+-- It's /announcement.txt in the Phoenix OS repo, on the branch this computer updates
+-- from (main for everyone; development builds on dev can be sent test messages):
+--   # id = xmas-2026          change it for each new message
+--   # title = Merry Christmas!
+--   # until = 2026-12-27      optional: not shown after this date
+--   # editions = all          optional: all, or e.g. "standard, enterprise"
+--   The message itself, on the lines after.
+-- Each user sees each message once. It's only ever shown as text, never run.
+local ANNOUNCE_BASE = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/"
+local ANNOUNCE_EVERY = 300
+
+function K.parseAnnouncement(text)
+    if type(text) ~= "string" then return nil end
+    local a, body = {}, {}
+    for line in (text:sub(1, 4000) .. "\n"):gmatch("(.-)\r?\n") do
+        local k, v = line:match("^#%s*(%w+)%s*=%s*(.-)%s*$")
+        if k then a[k:lower()] = v
+        elseif not line:match("^#") then body[#body + 1] = line end
+    end
+    -- plain text only: no control characters, sensible lengths
+    local function clean(s, max) return (tostring(s or ""):gsub("[%c]", ""):sub(1, max)) end
+    for i, l in ipairs(body) do body[i] = clean(l, 200) end
+    a.text = table.concat(body, "\n"):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 600)
+    a.id = clean(a.id, 40)
+    a.title = clean(a.title ~= "" and a.title or "Phoenix OS", 30)
+    if a.id == "" or a.text == "" then return nil end
+    return a
+end
+
+function K.checkAnnouncement()
+    local s = K.session
+    if not s or s.checkingAnnouncement or sys.wm.overlay then return end
+    s.checkingAnnouncement = true
+    K.spawn({
+        name = "Announcements", system = true,
+        fn = function()
+            local text
+            local okU, update = pcall(K.loadUpdater)
+            local branch = okU and update.getBranch() or "main"
+            local res = http and http.get(ANNOUNCE_BASE .. branch .. "/announcement.txt")
+            if res then
+                text = res.readAll()
+                res.close()
+            end
+            s.checkingAnnouncement = false
+            local a = K.parseAnnouncement(text)
+            if not a or K.session ~= s or sys.wm.overlay then return end
+            if K.getSetting("announce.seen") == a.id then return end
+            if a["until"] and a["until"]:match("^%d%d%d%d%-%d%d%-%d%d$") and os.date("!%Y-%m-%d") > a["until"] then return end
+            if a.editions and a.editions ~= "" and a.editions:lower() ~= "all"
+                and not (", " .. a.editions:lower() .. ","):find("[%s,]" .. sys.edition:lower() .. "%s*,") then
+                return
+            end
+            K.setSetting("announce.seen", a.id)
+            K.log("INFO", "Showed announcement " .. a.id .. " to " .. s.name)
+            sys.wm.alert(a.title, a.text, 12)
+        end,
+    })
+end
+
+function K.scheduleAnnouncements(s)
+    K.after(ANNOUNCE_EVERY, function()
+        if K.session ~= s then return end
+        K.checkAnnouncement()
+        K.scheduleAnnouncements(s)
+    end)
 end
 
 -- The system's own copy of the updater. It needs to see `sys`: that's how it knows
