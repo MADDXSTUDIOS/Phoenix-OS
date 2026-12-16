@@ -1,6 +1,8 @@
 # id = xmas-2026
-# title = Merry Christmas!
+# title = Merry Christmas and Happy Holidays!
 # until = 2027-01-02
 Merry Christmas, happy holidays and a happy New Year!
+
+We're working really hard to make sure that Phoenix OS is the best it could be. we hope that you enjoy what we've done so far.
 
 From everyone at Phoenix Software.
