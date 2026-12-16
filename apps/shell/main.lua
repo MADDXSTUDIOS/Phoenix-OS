@@ -38,6 +38,7 @@ function builtins.help()
     print(" about           version and system info (Settings)")
     print(" elevate         run this Shell as an administrator")
     print(" update          check for and install updates")
+    print(" update repair   download every system file again")
     print(" whatsnew        what changed in this version")
     if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
@@ -100,13 +101,22 @@ function builtins.update(a, b)
     print("Checking " .. update.getBranch() .. "...")
     local info, err = update.check()
     if not info then printError(err) return end
-    if not info.available and a ~= "force" then
+    if a == "repair" then
+        -- every file again, whatever's installed: for broken or edited system files
+        info.full = true
+        print("Repair downloads every Phoenix OS file again. Accounts and files are kept.")
+        write("Repair and restart? (y/n) ")
+        if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+    elseif not info.available and a ~= "force" then
         print("Phoenix OS is up to date.")
         return
     end
-    print("Available: " .. update.describe(info) .. (info.commit and (" [" .. info.commit .. "]") or ""))
-    write("Install it and restart? (y/n) ")
-    if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+    if a ~= "repair" then
+        print("Available: " .. update.describe(info) .. (info.commit and (" [" .. info.commit .. "]") or ""))
+        print(#update.changed(info) .. " of " .. #info.files .. " files have changed.")
+        write("Install it and restart? (y/n) ")
+        if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+    end
     local _, y = term.getCursorPos()
     local ok, e = update.install(info, function(done, total, path)
         term.setCursorPos(1, y)

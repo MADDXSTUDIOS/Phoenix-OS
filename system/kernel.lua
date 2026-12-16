@@ -643,7 +643,8 @@ function K.askSystemWrite(p, path)
     local ui = sys.ui
     local who = asker(p)
     local head = ui.wrap(who .. " wants to change a system file:", 34)
-    local tail = ui.wrap("This decides how the computer starts. Only allow it if you trust the program.", 34)
+    local tail = ui.wrap("Changing system files can break Phoenix OS, and updates may undo it. "
+        .. "Only allow this if you trust the program.", 34)
     local answer, why = K.modal(p, { w = 40, h = #head + #tail + 9 }, function(form, w, h, finish)
         local y = 2
         for _, l in ipairs(head) do form:add(ui.label({ x = 3, y = y, text = l })) y = y + 1 end
@@ -734,15 +735,20 @@ function K.installUpdate(p, info, progress)
         or info.base:find("..", 1, true) or not info.base:match("/$") then
         return nil, "Updates can only come from the Phoenix OS repository"
     end
-    local okU, U = pcall(privileged, dofile, "/lib/update.lua")
-    if not okU then return nil, "The updater is missing" end
+    -- the kernel's own copy of the updater, which can see sys.sha256 to check downloads
+    local okU, U = pcall(privileged, function()
+        local fn = assert(loadfile("/lib/update.lua", nil, setmetatable({ sys = sys }, { __index = realG })))
+        return fn()
+    end)
+    if not okU or type(U) ~= "table" then return nil, "The updater is missing" end
     local res = http.get(info.base .. "manifest.txt")
     if not res then return nil, "Couldn't reach the update server" end
     local text = res.readAll()
     res.close()
     local m = U.parse(text)
     if #m.files == 0 then return nil, "The update file list is empty" end
-    local real = { base = info.base, manifest = text, files = m.files, current = U.installed() }
+    local real = { base = info.base, manifest = text, files = m.files, hashes = m.hashes, current = U.installed(),
+        full = info.full == true }
     local cb = type(progress) == "function" and function(...) pcall(progress, ...) end or nil
     local got, err = U.download(real, cb)
     if not got then return nil, err end

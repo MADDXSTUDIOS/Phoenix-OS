@@ -1,5 +1,5 @@
 -- Phoenix OS boot: check the computer, load the system and start the kernel.
-local VERSION = "0.3.1-dev"
+local VERSION = "0.3.2-dev"
 -- Development builds (version ending in -dev) get extras that release builds leave out:
 -- switching update branch, and touch-screen help for testing in the CraftOS-PC phone app.
 local DEV = VERSION:find("%-dev$") ~= nil
@@ -44,6 +44,23 @@ local function centre(y, text, colour)
     native.write(text)
 end
 
+-- Recovery: plain CraftOS, with a `repair` command that downloads Phoenix OS again.
+local function recoveryShell()
+    print("Phoenix OS recovery: you are in CraftOS.")
+    print()
+    term.setTextColour(colors.yellow)
+    print("  repair   download Phoenix OS again")
+    print("           (keeps accounts, settings and files)")
+    term.setTextColour(colors.white)
+    print("  reboot   start Phoenix OS again")
+    print()
+    term.setTextColour(colors.lightGray)
+    print("Editing files in /system, /lib or /apps can break")
+    print("Phoenix OS, and updates may undo your changes.")
+    term.setTextColour(colors.white)
+    if shell and fs.exists("/system/repair.lua") then shell.setAlias("repair", "/system/repair.lua") end
+end
+
 local function resetScreen()
     for i = 0, 15 do native.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
     term.setBackgroundColour(colors.black)
@@ -68,8 +85,7 @@ if config.recovery then
         if ev == "timer" and a == timer then break end
         if (ev == "key" and a == keys.f8) or (TOUCH and ev == "mouse_click" and y == h) then
             resetScreen()
-            print("Phoenix OS recovery: you are in CraftOS.")
-            print("Type 'reboot' to start Phoenix OS again.")
+            recoveryShell()
             -- no keyboard on a touch screen otherwise: bring it up
             if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
             return
@@ -144,6 +160,7 @@ while true do
     if config.recovery and ((ev == "key" and a == keys.c) or (tapped and x >= 12 and x <= 20)) then
         term.clear()
         term.setCursorPos(1, 1)
+        recoveryShell()
         if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
         return
     end

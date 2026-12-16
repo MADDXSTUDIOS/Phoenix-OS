@@ -1,5 +1,11 @@
-# id = 0.3.1
-Phoenix OS 0.3.1
+# id = 0.3.2
+Phoenix OS 0.3.2
+- Faster updates: only the files that changed are downloaded (from the next update on), and each one is checked before anything is written.
+- Repair: Settings > Updates > Repair (or update repair in the Shell) downloads every Phoenix OS file again. For when something's broken or system files were edited.
+- Recovery mode has a repair command too: it runs the installer again and keeps your accounts and files.
+- Editor warns you when you open a system file, since editing them can break Phoenix OS and updates may undo your changes.
+
+Also in 0.3.1:
 - Updates are now checked every 2 minutes (and 5 seconds after an administrator signs in), so the "Update available" box turns up soon after a new version comes out.
 - Settings > Updates shows when the last check ran and how it went. Problems go in the event log (/etc/events.log).
 

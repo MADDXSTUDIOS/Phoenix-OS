@@ -1,12 +1,58 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
-# version = 0.3.1-dev
-# build = 76a6597b65b301b6
+# version = 0.3.2-dev
+# build = b756edee3d5fa6de
+# hash startup.lua 4836be490f96587e
+# hash system/boot.lua 89a0ae2eee93bcc2
+# hash system/desktop.lua 49b12098f6a76576
+# hash system/eula.txt 4d5af976f9264a03
+# hash system/kernel.lua bd78731112d11c10
+# hash system/login.lua 3ccbe15614f13931
+# hash system/repair.lua 6e42da2dc0b17afa
+# hash system/shelllib.lua 0d4765e408c9e2ea
+# hash system/theme.lua 67c500cc154dae34
+# hash system/users.lua 159a018c9072aea6
+# hash system/wallpaper.lua 50d47cb7d4298f86
+# hash system/whatsnew.txt 9d25c57a724ecd75
+# hash system/wm.lua 70587c98214ac62d
+# hash lib/icons.lua b48491b164ee5bd1
+# hash lib/installer.lua b3552ccf1b74ecbc
+# hash lib/sha256.lua 8f14e52c9a86176f
+# hash lib/trash.lua a8b47d347984d557
+# hash lib/ui.lua b3f0e26c416834ee
+# hash lib/update.lua c0e5b0b36883e195
+# hash apps/addprog/app.cfg 06a9df36e107a9e1
+# hash apps/addprog/main.lua 5e519a0be61757d7
+# hash apps/bin/app.cfg 15b7cc927b81bd4c
+# hash apps/bin/main.lua 3e1b9dd5678b237b
+# hash apps/calc/app.cfg 0abfd458b7b0344c
+# hash apps/calc/main.lua 7d68ced7f7400487
+# hash apps/editor/app.cfg 8647fe9479cd2632
+# hash apps/editor/main.lua 0d81cd8fdb1f3d84
+# hash apps/files/app.cfg 1ed9522b84ce59cf
+# hash apps/files/main.lua 96d3ebf73d0e968c
+# hash apps/iconpick/app.cfg 5767ffdbb373b38d
+# hash apps/iconpick/main.lua aa646cbe634fe9ab
+# hash apps/paint/app.cfg 875146bf463f4549
+# hash apps/paint/main.lua 14bb16d26ed893a7
+# hash apps/settings/app.cfg e4527f49be32838b
+# hash apps/settings/main.lua 48bd0521673888b5
+# hash apps/shell/app.cfg a52a6d224bf90e66
+# hash apps/shell/main.lua e6cc5d71b1fd6562
+# hash apps/store/app.cfg 131f3f426c893ef8
+# hash apps/store/main.lua 11e51b847a77f012
+# hash apps/taskmgr/app.cfg 2b9543c0e4a432df
+# hash apps/taskmgr/main.lua 7c8968d71078b1de
+# hash apps/viewer/app.cfg 4e0ea0376ff357d1
+# hash apps/viewer/main.lua 370087441a94e8cc
+# hash apps/whatsnew/app.cfg 212115410a3ca28b
+# hash apps/whatsnew/main.lua eafe600bd405eb20
 startup.lua
 system/boot.lua
 system/desktop.lua
 system/eula.txt
 system/kernel.lua
 system/login.lua
+system/repair.lua
 system/shelllib.lua
 system/theme.lua
 system/users.lua

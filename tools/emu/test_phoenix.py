@@ -137,6 +137,8 @@ def main():
     shot(e, "01_boot")
     e.key("f8", settle=0.5)
     check("Phoenix OS recovery" in text(e), "F8 drops to CraftOS")
+    check("repair" in text(e) and "can break" in text(e), "recovery lists repair and warns about editing system files")
+    shot(e, "01b_recovery")
     e.type("ls")
     e.key("enter")
     check("system" in text(e), "CraftOS works after recovery (APIs restored)")
@@ -771,6 +773,15 @@ def main():
     e.run(5)
     check("Create the administrator account" in text(e), "and restarts into first-run setup")
     check("agreed" in open(os.path.join(blank, "etc", "eula.cfg")).read(), "agreeing to the licence is recorded")
+    # recovery: `repair` runs the installer again from GitHub
+    e = Emu(LUA, blank, http_dir=REPO, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/")
+    e.boot()
+    e.run(0.2)
+    e.key("f8", settle=0.5)
+    e.type("repair")
+    e.key("enter", settle=1)
+    check("Reinstall Phoenix OS" in text(e), "repair in recovery opens the installer")
+    shot(e, "19c_recovery_repair")
 
     # ---- updating: publish a "newer" build and update from the shell
     remote = os.path.join(tmp, "remote")
@@ -815,6 +826,7 @@ def main():
     p = e.find(" Update   Later ")  # the button row, not the "Update available" title
     e.click(p[0] + 2, p[1], settle=1)
     check("downloaded and installed" in text(e) and "need to restart" in text(e), "Update opens Settings and warns it will restart")
+    check("2 of " in text(e) and "files have" in text(e), "and says only the 2 changed files will download")
     shot(e, "21_update_from_notification")
     p = e.find(" Cancel ")
     e.click(p[0] + 1, p[1], settle=0.3)
@@ -865,6 +877,36 @@ def main():
     e.click(p[0] + 2, p[1], settle=0.3)
     e.run(260)
     check("Update available" not in text(e), "after Later, the same update isn't offered again every 2 minutes")
+
+    # ---- updates only download changed files; Repair puts edited system files back
+    edited = os.path.join(blank, "apps", "files", "app.cfg")
+    original = open(edited, encoding="latin-1").read()
+    with open(edited, "a") as f:
+        f.write("-- edited by hand\n")
+    menu(e, "Shell")
+    e.type("update repair")
+    e.key("enter", settle=1)
+    check("Repair downloads every Phoenix OS file" in text(e) and "Repair and restart?" in text(e), "update repair explains itself")
+    shot(e, "23b_update_repair")
+    boots = e.E.boots or 0
+    e.type("y")
+    e.key("enter", settle=3)
+    e.run(4)
+    check((e.E.boots or 0) == boots + 1, "repair restarts")
+    check(open(edited, encoding="latin-1").read() == original, "repair puts the edited file back")
+    sign_in(e, "admin", "pw")
+    # a download that doesn't match its fingerprint is refused, and nothing changes
+    with open(os.path.join(remote, "apps", "files", "main.lua"), "a") as f:
+        f.write("-- corrupted on the way\n")
+    before = open(os.path.join(blank, "apps", "files", "main.lua"), encoding="latin-1").read()
+    menu(e, "Shell")
+    e.type("update repair")
+    e.key("enter", settle=1)
+    e.type("y")
+    e.key("enter", settle=3)
+    check("didn't download" in text(e) and "Nothing was changed" in text(e), "a corrupted download is caught")
+    check(open(os.path.join(blank, "apps", "files", "main.lua"), encoding="latin-1").read() == before, "and nothing was written")
+    shot(e, "23c_bad_download")
 
     # ---- boot guard: an admin's script has to ask before changing system files
     hijack = os.path.join(blank, "usr", "admin", "hijack.lua")

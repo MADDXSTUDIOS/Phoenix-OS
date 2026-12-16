@@ -19,11 +19,16 @@ local function managed(path)
     return path == "startup.lua" or path:match("^system/") or path:match("^lib/") or path:match("^apps/")
 end
 
+-- The file list: "# version = x", "# build = x", "# hash <path> <fingerprint>"
+-- (one per file, so only changed files need downloading), then the paths.
 local function parse(text)
-    local m = { files = {} }
+    local m = { files = {}, hashes = {} }
     for line in (text or ""):gmatch("[^\r\n]+") do
         local key, value = line:match("^#%s*(%w+)%s*=%s*(%S+)")
-        if key then
+        local hpath, hval = line:match("^#%s*hash%s+(%S+)%s+(%x+)%s*$")
+        if hpath then
+            m.hashes[hpath] = hval
+        elseif key then
             m[key] = value
         elseif line:match("%S") and not line:match("^#") then
             m.files[#m.files + 1] = line
@@ -107,7 +112,7 @@ function U.check(branch, quick)
     return {
         available = m.build == nil or m.build ~= current.build,
         version = m.version, build = m.build, commit = sha and sha:sub(1, 7), branch = branch,
-        base = base, manifest = text, files = m.files, current = current,
+        base = base, manifest = text, files = m.files, hashes = m.hashes, current = current,
     }
 end
 
@@ -122,16 +127,38 @@ function U.install(info, progress)
     return U.apply(info, got)
 end
 
+-- Which files an update needs: only new or changed ones, when both file lists have
+-- fingerprints; everything when info.full is set (Repair) or the installed list has
+-- none (installed by an older version).
+function U.changed(info)
+    local new, old = info.hashes or {}, (info.current and info.current.hashes) or {}
+    if info.full or next(old) == nil or next(new) == nil then return info.files, true end
+    local out = {}
+    for _, path in ipairs(info.files) do
+        if not new[path] or new[path] ~= old[path] or not fs.exists("/" .. path) then out[#out + 1] = path end
+    end
+    return out, false
+end
+
+-- Checks a download against its fingerprint, where it can (the system's own copy of
+-- this library has sys.sha256; programs hand installing to the system anyway).
+local sha = type(sys) == "table" and sys.sha256 or nil
+
 function U.download(info, progress)
     local got = {}
-    for i, path in ipairs(info.files) do
+    local want = U.changed(info)
+    for i, path in ipairs(want) do
         if not managed(path) then return nil, "Refusing to write " .. path end
-        if progress then progress(i - 1, #info.files, path) end
+        if progress then progress(i - 1, #want, path) end
         local body, err = get(info.base .. path, true)
         if not body then return nil, "Failed on " .. path .. ": " .. tostring(err) end
+        local expect = info.hashes and info.hashes[path]
+        if sha and expect and sha.hex(body):sub(1, #expect) ~= expect then
+            return nil, path .. " didn't download properly. Nothing was changed; try again."
+        end
         got[path] = body
     end
-    if progress then progress(#info.files, #info.files, nil) end
+    if progress then progress(#want, #want, nil) end
     return got
 end
 

@@ -9,6 +9,12 @@ local area, status, bar
 
 local function name() return path and fs.getName(path) or "Untitled" end
 
+-- Phoenix's own files: editing them can break the system, and updates or Repair put them back.
+local function isSystem(p)
+    return p ~= nil and (p == "/startup.lua" or p:match("^/startup/") or p:match("^/system/")
+        or p:match("^/lib/") or p:match("^/apps/")) ~= nil
+end
+
 local function refreshTitle()
     phoenix.window.setTitle((dirty and "*" or "") .. name() .. " - Editor")
 end
@@ -109,9 +115,11 @@ local function layout()
         draw = function(self, tt)
             local pos = ("Ln %d, Col %d"):format(area.cy, area.cx)
             local left = " " .. (path or "Untitled (not saved yet)") .. (dirty and "  (unsaved)" or "")
+            local warn = isSystem(path)
+            if warn then left = " System file: edits can break Phoenix OS, and updates may undo them" end
             tt.setCursorPos(1, h)
-            tt.setBackgroundColor(colors.lightGray)
-            tt.setTextColor(colors.gray)
+            tt.setBackgroundColor(warn and colors.orange or colors.lightGray)
+            tt.setTextColor(warn and colors.white or colors.gray)
             tt.write(ui.fit(left:sub(1, w - #pos - 2), w - #pos - 1) .. pos .. " ")
         end,
     })

@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.1-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.2-dev**.
 
 ## What's in it
 
@@ -36,8 +36,16 @@ The computer then keeps updating from `dev`.
 ## Updating
 
 Administrators can update from **Settings > Updates** (Check, then Update) or by typing
-`update` in the Shell. It downloads the new version, removes files that are no longer part
-of the OS, and restarts. Accounts, settings and everything in `/usr` are left alone.
+`update` in the Shell. It downloads only the files that changed (each file has a
+fingerprint in `manifest.txt`, and every download is checked against it), removes files
+that are no longer part of the OS, and restarts. Accounts, settings and everything in
+`/usr` are left alone. Administrators get an "Update available" box within a few minutes
+of a push (checked every 2 minutes).
+
+**Repair** (Settings > Updates, `update repair` in the Shell, or `repair` in recovery mode)
+downloads every file again, for when something's broken or system files were edited.
+Editing files in `/system`, `/lib` or `/apps` is at your own risk: it can break Phoenix OS,
+and updates or Repair put them back.
 
 Every change pushed to GitHub counts as an update, even without a new version number,
 because each release has a build code made from all of its files. To test work in

@@ -336,13 +336,31 @@ local function doCheck()
     rebuild()
 end
 
-local function doInstall()
-    if not (found and found.available) then return end
-    local answer = ui.message(t, "Update Phoenix OS",
-        "Phoenix OS " .. update.describe(found) .. " will be downloaded and installed.\n\n"
-        .. "Your computer will need to restart afterwards, so save your work first.",
-        { "Update", "Cancel" })
-    if answer ~= 1 then return end
+local function doInstall(repair)
+    if repair then
+        -- Repair: the newest version again, every file, whatever's installed
+        say("Checking...")
+        local info, err = update.check()
+        if not info then say(err) return end
+        info.full = true
+        if ui.message(t, "Repair Phoenix OS",
+            "Every Phoenix OS file is downloaded again and put back as it should be. Use this if something's "
+            .. "broken, or system files were edited. Accounts, settings and your files are kept.\n\n"
+            .. "Your computer will need to restart afterwards.", { "Repair", "Cancel" }) ~= 1 then
+            say("")
+            return
+        end
+        found = info
+    else
+        if not (found and found.available) then return end
+        local want = update.changed(found)
+        local answer = ui.message(t, "Update Phoenix OS",
+            "Phoenix OS " .. update.describe(found) .. " will be downloaded and installed ("
+            .. #want .. " of " .. #found.files .. " files have changed).\n\n"
+            .. "Your computer will need to restart afterwards, so save your work first.",
+            { "Update", "Cancel" })
+        if answer ~= 1 then return end
+    end
     local ok, err = update.install(found, function(done, total)
         say(("Downloading %d of %d..."):format(done, total))
     end)
@@ -393,7 +411,8 @@ build[4] = function(x, w, h)
     }))
     form:add(ui.button({ x = x, y = h - 1, text = "Check", onClick = doCheck }))
     form:add(ui.button({ x = x + 8, y = h - 1, text = "Update", bg = colors.blue, fg = colors.white,
-        disabled = not (found and found.available), onClick = doInstall }))
+        disabled = not (found and found.available), onClick = function() doInstall() end }))
+    form:add(ui.button({ x = x + w - 8, y = 5, text = "Repair", onClick = function() doInstall(true) end }))
     if phoenix.dev then form:add(ui.button({ x = x + 17, y = h - 1, text = "Branch", onClick = function()
         local b = ui.prompt(t, "Update branch", "Branch to update from (normally main):", update.getBranch())
         if b and b:match("%S") then
