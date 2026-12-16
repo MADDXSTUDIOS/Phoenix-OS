@@ -1,5 +1,9 @@
-# id = 0.3.0
-Phoenix OS 0.3.0
+# id = 0.3.1
+Phoenix OS 0.3.1
+- Updates are now checked every 2 minutes (and 5 seconds after an administrator signs in), so the "Update available" box turns up soon after a new version comes out.
+- Settings > Updates shows when the last check ran and how it went. Problems go in the event log (/etc/events.log).
+
+Also in 0.3.0:
 - Administrator sign-off: standard users can now install apps, add programs and unlock Settings by getting an administrator to type their password. In the Shell, type elevate.
 - Phoenix Security: if a program tries to change the files that start the computer (startup.lua, /system, /lib, /apps), you're asked to Allow or Block it first. Phoenix's own updates don't ask.
 - New built-in apps: Calculator and Paint, in Start > Programs. Paint starts on white; Picture > Background colour changes it.

@@ -987,6 +987,11 @@ function K.makeApi(p)
     end
     -- Look for added or removed programs in /apps and /opt again.
     function A.installUpdate(info, progress) return K.installUpdate(p, info, progress) end
+    -- The last background update check: { at = epoch ms, text = "Up to date" } or nil.
+    function A.updateStatus()
+        local c = K.lastCheck
+        return c and { at = c.at, text = c.text }
+    end
     -- Ask for administrator rights (an admin signs it off). True if this program has them now.
     function A.elevate(reason) return K.elevate(p, reason) end
     function A.isAdmin() return p.admin == true or p.system == true end
@@ -1158,7 +1163,7 @@ function K.startSession(user)
     sys.desktop.start()
     sys.wm.invalidate()
     if user.admin then
-        K.after(3, K.checkForUpdate)
+        K.after(5, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
     end
     -- What's new: shown once per user after an update (not to guests or brand-new accounts)
@@ -1170,29 +1175,51 @@ function K.startSession(user)
 end
 
 -- Look for an update in the background and, if there is one, offer it in a notification.
--- Runs 3 seconds after an administrator signs in, then every 10 minutes while they stay
+-- Runs 5 seconds after an administrator signs in, then every 2 minutes while they stay
 -- signed in, so a new version pushed mid-session still shows up. Each new build is only
 -- offered once per session (pressing Later means later, not in 10 minutes).
 -- Fails silently: no internet, GitHub down or http switched off just means no notification.
-local UPDATE_EVERY = 600
+local UPDATE_EVERY = 120 -- seconds between background update checks
 
 function K.checkForUpdate()
     local s = K.session
     if not s or not s.admin then return end
-    if K.getSetting("update.auto", true) == false then return end
+    if K.getSetting("update.auto", true) == false then
+        K.lastCheck = { at = epoch("utc"), text = "Automatic checks are off" }
+        return
+    end
     if sys.wm.overlay then return end -- locked: try again next time, so it isn't missed
+    if K.checking then return end -- the last one is still waiting on the internet
+    K.checking = true
     K.spawn({
         name = "Update check", system = true,
         fn = function()
+            local text, found
             local ok, update = pcall(dofile, "/lib/update.lua")
-            if not ok then return end
-            local ok2, info = pcall(update.check)
-            if not ok2 or not info or not info.available or K.session ~= s then return end
-            if s.offeredBuild == info.build then return end
-            s.offeredBuild = info.build
+            if not ok then
+                text = "The updater is missing"
+            else
+                local ok2, info, err = pcall(update.check, nil, true)
+                if not ok2 then text = "Check failed: " .. tostring(info)
+                elseif not info then text = tostring(err)
+                elseif not info.available then text = "Up to date"
+                else
+                    text = update.describe(info) .. " is available"
+                    found = info
+                end
+            end
+            K.checking = false
+            -- remember how it went (Settings > Updates shows it); failures go in the event log
+            local prev = K.lastCheck and K.lastCheck.text
+            K.lastCheck = { at = epoch("utc"), text = text }
+            if text ~= prev and not found and text ~= "Up to date" then K.log("WARN", "Update check: " .. text) end
+            if not found or K.session ~= s then return end
+            if s.offeredBuild == found.build then return end
+            s.offeredBuild = found.build
+            K.log("INFO", "Update check: offered " .. text)
             sys.wm.notify({
                 title = "Update available",
-                text = "Phoenix OS " .. update.describe(info) .. " is ready to install.",
+                text = "Phoenix OS " .. update.describe(found) .. " is ready to install.",
                 buttons = {
                     { "Update", function() K.launchApp("settings", { "update", n = 1 }) end },
                     { "Later" },
@@ -1202,7 +1229,7 @@ function K.checkForUpdate()
     })
 end
 
--- Keep checking every 10 minutes for as long as this session lasts.
+-- Keep checking every couple of minutes for as long as this session lasts.
 function K.scheduleUpdateChecks(s)
     K.after(UPDATE_EVERY, function()
         if K.session ~= s then return end

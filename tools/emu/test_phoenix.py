@@ -801,7 +801,7 @@ def main():
     e.type("pw")
     e.key("enter", settle=1)
     check("Update available" not in text(e), "no update notification straight away")
-    e.run(4)
+    e.run(7)
     check("Update available" in text(e) and "ready to" in text(e), "update notification appears after an admin signs in")
     shot(e, "20_update_notification")
     p = e.find(" Later ")
@@ -810,7 +810,7 @@ def main():
     # sign out and back in: it asks again, and Update goes to Settings ready to install
     menu(e, "Sign out")
     sign_in(e, "admin", "pw")
-    e.run(4)
+    e.run(7)
     check("Update available" in text(e), "the notification comes back at the next sign-in")
     p = e.find(" Update   Later ")  # the button row, not the "Update available" title
     e.click(p[0] + 2, p[1], settle=1)
@@ -847,10 +847,11 @@ def main():
     check("# build = new" in open(os.path.join(blank, "system", "manifest.txt")).read(), "installed build is recorded")
     check(os.path.isfile(os.path.join(blank, "etc", "users.db")), "accounts survive the update")
     sign_in(e, "admin", "pw")
+    e.run(7)  # the first background check runs 5 seconds after signing in
     menu(e, "Settings")
     p = e.find("Updates")
     e.click(p[0], p[1], settle=0.3)
-    check("[x] Check when I sign in" in text(e), "automatic update check is on by default")
+    check("[x] Check automatically" in text(e) and "Checked now: Up to date" in text(e), "automatic update check is on by default, and shows how the last one went")
     p = e.find(" Check   Update ")  # the button, not the tick-box
     e.click(p[0] + 2, p[1], settle=1)
     check("up to date" in text(e), "Settings says it's up to date after updating")
@@ -858,12 +859,12 @@ def main():
     # a new version is pushed while still signed in: it turns up within 10 minutes
     with open(os.path.join(remote, "manifest.txt"), "w") as f:
         f.write(manifest.replace("# build = new", "# build = newer"))
-    e.run(620)
-    check("Update available" in text(e), "an update pushed mid-session is offered at the next 10-minute check")
+    e.run(130)
+    check("Update available" in text(e), "an update pushed mid-session is offered at the next 2-minute check")
     p = e.find(" Later ")
     e.click(p[0] + 2, p[1], settle=0.3)
-    e.run(620)
-    check("Update available" not in text(e), "after Later, the same update isn't offered again every 10 minutes")
+    e.run(260)
+    check("Update available" not in text(e), "after Later, the same update isn't offered again every 2 minutes")
 
     # ---- boot guard: an admin's script has to ask before changing system files
     hijack = os.path.join(blank, "usr", "admin", "hijack.lua")

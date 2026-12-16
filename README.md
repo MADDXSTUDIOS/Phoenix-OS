@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.0-dev**.
+(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.3.1-dev**.
 
 ## What's in it
 

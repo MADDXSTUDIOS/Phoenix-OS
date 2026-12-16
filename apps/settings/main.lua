@@ -379,8 +379,15 @@ build[4] = function(x, w, h)
         unlockButton(x, h - 1)
         return
     end
+    -- how the last background check went
+    local last = phoenix.updateStatus()
+    if last then
+        local mins = math.floor((os.epoch("utc") - last.at) / 60000)
+        local when = mins < 1 and "now" or (mins .. "m ago")
+        form:add(ui.label({ x = x, y = 11, w = w, text = "Checked " .. when .. ": " .. last.text, fg = colors.gray }))
+    end
     form:add(ui.checkbox({
-        x = x, y = 10, text = "Check when I sign in",
+        x = x, y = 10, text = "Check automatically",
         value = phoenix.settings.get("update.auto", true) ~= false,
         onChange = function(_, v) phoenix.settings.set("update.auto", v) end,
     }))

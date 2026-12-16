@@ -89,10 +89,15 @@ local function resolve(branch)
 end
 
 -- Returns { available, version, build, commit, branch, base, manifest, current } or nil, error.
-function U.check(branch)
+-- quick = true (the background checks): skip asking GitHub's API for the latest
+-- commit, which only allows 60 requests an hour per connection, and read the branch's
+-- file list directly (GitHub may serve a copy up to 5 minutes old). Installing always
+-- does the full check, so it gets exactly the newest files.
+function U.check(branch, quick)
     if not http then return nil, "The http API is switched off on this server" end
     branch = branch or U.getBranch()
-    local ref, sha = resolve(branch)
+    local ref, sha = branch, nil
+    if not quick then ref, sha = resolve(branch) end
     local base = "https://raw.githubusercontent.com/" .. U.REPO .. "/" .. ref .. "/"
     local text, err = get(base .. "manifest.txt")
     if not text then return nil, "Couldn't reach the update server: " .. tostring(err) end
