@@ -793,6 +793,10 @@ def main():
         f.write('print("hi")\n')
     manifest = open(os.path.join(REPO, "manifest.txt")).read()
     manifest = manifest.replace("# build = ", "# build = new") + "apps/hello/app.cfg\napps/hello/main.lua\n"
+    # a higher version number than what's installed (the emulator has no GitHub API to look
+    # builds up exactly, so the background check goes by version numbers)
+    oldversion = re.search(r"# version = (\S+)", manifest).group(1)
+    manifest = manifest.replace("# version = " + oldversion, "# version = 9.9.0-dev")
     with open(os.path.join(remote, "manifest.txt"), "w") as f:
         f.write(manifest)
     # pretend the installed version had a file that's since been removed
@@ -874,13 +878,20 @@ def main():
     shot(e, "23_update_settings")
     # a new version is pushed while still signed in: it turns up within 10 minutes
     with open(os.path.join(remote, "manifest.txt"), "w") as f:
-        f.write(manifest.replace("# build = new", "# build = newer"))
+        f.write(manifest.replace("# build = new", "# build = newer").replace("# version = 9.9.0-dev", "# version = 9.9.1-dev"))
     e.run(130)
     check("Update available" in text(e), "an update pushed mid-session is offered at the next 2-minute check")
     p = e.find(" Later ")
     e.click(p[0] + 2, p[1], settle=0.3)
     e.run(260)
     check("Update available" not in text(e), "after Later, the same update isn't offered again every 2 minutes")
+    # GitHub's cached file list lagging behind (an older version than installed): not offered
+    with open(os.path.join(remote, "manifest.txt"), "w") as f:
+        f.write(manifest.replace("# build = new", "# build = stale").replace("# version = 9.9.0-dev", "# version = 0.0.1-dev"))
+    e.run(130)
+    check("Update available" not in text(e), "an older version from a stale cache isn't offered")
+    with open(os.path.join(remote, "manifest.txt"), "w") as f:
+        f.write(manifest.replace("# build = new", "# build = newer").replace("# version = 9.9.0-dev", "# version = 9.9.1-dev"))
 
     # ---- updates only download changed files; Repair puts edited system files back
     edited = os.path.join(blank, "apps", "files", "app.cfg")

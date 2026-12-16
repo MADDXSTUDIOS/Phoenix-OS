@@ -1205,6 +1205,30 @@ function K.loadUpdater()
     return fn()
 end
 
+-- "0.3.10" is newer than "0.3.9": compare the numbers one by one.
+local function newerVersion(a, b)
+    local x, y = {}, {}
+    for n in tostring(a):gmatch("%d+") do x[#x + 1] = tonumber(n) end
+    for n in tostring(b):gmatch("%d+") do y[#y + 1] = tonumber(n) end
+    for i = 1, math.max(#x, #y) do
+        local p, q = x[i] or 0, y[i] or 0
+        if p ~= q then return p > q end
+    end
+    return false
+end
+
+-- The quick check reads GitHub's cached copy of the file list, which can be a few
+-- minutes behind: right after updating, it can still show the version you just
+-- replaced. So before offering an update, look it up exactly (one request to
+-- GitHub's API). If that can't be done, only offer a newer version number.
+function K.confirmUpdate(update, quick)
+    local ok, exact = pcall(update.check, nil, false)
+    if ok and exact and exact.commit then return exact end
+    local mine = quick.current and quick.current.version
+    if mine and not newerVersion(quick.version, mine) then quick.available = false end
+    return quick
+end
+
 function K.checkForUpdate()
     local s = K.session
     if not s or not s.admin then return end
@@ -1224,6 +1248,7 @@ function K.checkForUpdate()
                 text = "The updater is missing"
             else
                 local ok2, info, err = pcall(update.check, nil, true)
+                if ok2 and info and info.available then info = K.confirmUpdate(update, info) end
                 if not ok2 then text = "Check failed: " .. tostring(info)
                 elseif not info then text = tostring(err)
                 elseif not info.available then text = "Up to date"

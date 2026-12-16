@@ -1,4 +1,7 @@
-# id = 0.3.5
+# id = 0.3.6
+## 0.3.6
+- Fixed: just after updating, the "Update available" box could offer the version you'd just replaced (GitHub was still serving an old copy of the file list). Updates are now double-checked before they're offered.
+
 ## 0.3.5
 - Settings > Updates keeps "Checked 2m ago" up to date while it's open.
 
