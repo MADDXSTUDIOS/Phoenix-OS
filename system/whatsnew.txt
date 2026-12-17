@@ -3,7 +3,7 @@
 - Editor is a code editor too: Lua files get colours, line numbers, smarter indenting, and Code > Run (F5) to try what you've written.
 - Paint: new Line and Box tools (drag from corner to corner), and Undo (Edit > Undo or Ctrl+Z).
 - Notification centre: the bell on the taskbar turns orange when something pops up, and keeps a list of everything since you signed in.
-- Ember Store: apps that aren't Official or Verified say so on their page, as they may not work properly in Phoenix OS.
+- Ember Store: apps that aren't Official or Verified are marked Unverified, and their page says they may not work properly in Phoenix OS.
 - Phoenix OS takes about a third less space: it's installed without the programmers' notes in the code. Repair once to slim an existing install.
 - New: Settings > Storage shows what's using the disk, with a button to empty the Recycle Bin. You get a warning when the disk is nearly full.
 - Minesweeper, Solitaire and Paint have moved to the Ember Store, so they only take up space if you want them.

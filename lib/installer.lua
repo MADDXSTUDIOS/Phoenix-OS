@@ -153,18 +153,40 @@ local function get(url, binary)
 end
 
 -- The list of apps in the store, or nil and why not.
-function I.catalogue()
-    local body, err = get(CATALOGUE)
-    if not body then return nil, err end
+local function parseCatalogue(body)
     local list = textutils.unserialize(body:gsub("^%-%-[^\n]*", ""):gsub("\n%-%-[^\n]*", "\n"))
-    if type(list) ~= "table" then return nil, "The store's app list is broken" end
+    if type(list) ~= "table" then return nil end
     local out = {}
     for _, app in ipairs(list) do
         if type(app) == "table" and type(app.id) == "string" and app.id:match("^[%w%-]+$") and type(app.files) == "table" then
             out[#out + 1] = app
         end
     end
-    return out
+    return #out > 0 and out or nil
+end
+
+-- The last list that loaded, kept in the user's home folder: if the store's list is
+-- ever broken or can't be reached, the store shows that one instead of nothing.
+local function cachePath() return "/usr/" .. phoenix.user() .. "/.storecache" end
+
+-- Returns the list of apps, or nil and an error. A third result, true, means it's the
+-- saved copy (the live one was broken or unreachable).
+function I.catalogue()
+    local body, err = get(CATALOGUE)
+    local list = body and parseCatalogue(body)
+    if list then
+        local f = fs.open(cachePath(), "w")
+        if f then f.write(body) f.close() end
+        return list
+    end
+    local f = fs.open(cachePath(), "r")
+    if f then
+        local saved = parseCatalogue(f.readAll() or "")
+        f.close()
+        if saved then return saved, nil, true end
+    end
+    if not body then return nil, err end
+    return nil, "The store's app list is broken. Try again in a few minutes."
 end
 
 -- The newest version of a store app: from its versionUrl if it has one.

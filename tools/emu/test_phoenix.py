@@ -1248,6 +1248,10 @@ def main():
     e.run(1)
     check("Phoenix Music" in text(e) and " Install " in text(e), "the store lists Phoenix Music")
     check("Official" in text(e), "Phoenix Software's apps have the Official badge")
+    e.key("pageDown", settle=0.2); e.key("pageDown", settle=0.3)
+    check("Unverified" in text(e), "other people's apps are marked Unverified")
+    shot(e, "28c_store_unverified")
+    e.key("home", settle=0.1); e.key("pageUp", settle=0.1); e.key("pageUp", settle=0.1); e.key("pageUp", settle=0.3)
     shot(e, "28_store")
     p = e.find("Phoenix Music")
     e.click(p[0] + 1, p[1], settle=0.5)
@@ -1300,6 +1304,19 @@ def main():
     y = next(i for i, r in enumerate(rows) if "Cancel" in r)
     e.click(rows[y].find("Remove") + 2, y + 1, settle=0.8)
     check(not os.path.exists(os.path.join(shop, "opt", "phoenix-music")), "Remove uninstalls it")
+    # a broken list on GitHub: the store shows the last one that worked, and says so
+    live = os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main", "apps.cfg")
+    good = open(live, "rb").read()
+    with open(live, "wb") as f:
+        f.write(good[:len(good) // 2])
+    e.click(e.w - 1, 1, settle=0.5)
+    menu(e, "Ember Store")
+    e.run(1)
+    check("Phoenix Music" in text(e) and "showing the saved one" in text(e), "a broken store list falls back to the last good one")
+    shot(e, "30b_store_saved_list")
+    with open(live, "wb") as f:
+        f.write(good)
+    e.click(e.w - 1, 1, settle=0.5)
     # sign-in style: switch to the username box in Settings > Users
     menu(e, "Settings")
     p = e.find("Users")

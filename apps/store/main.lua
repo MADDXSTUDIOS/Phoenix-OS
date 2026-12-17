@@ -26,12 +26,13 @@ end
 local function load()
     status = "Loading the store..."
     form:draw()
-    apps, loadErr = installer.catalogue()
+    local saved
+    apps, loadErr, saved = installer.catalogue()
     refreshInstalled()
     latest = {}
     if apps then
         for _, app in ipairs(apps) do latest[app.id] = installer.latest(app) end
-        status = ""
+        status = saved and "Couldn't load the new list: showing the saved one" or ""
     else
         status = loadErr
     end
@@ -144,6 +145,8 @@ end
 -- Badges, from the store list: "official" (made by Phoenix Software) or "verified"
 -- (someone else's app, checked by Phoenix Software). Only Phoenix Software can edit
 -- the store list, so a badge can't be faked.
+-- Everything else: other people's apps, not checked by us.
+local UNVERIFIED = "\7 Unverified"
 local BADGES = {
     official = { text = "\7 Official", fg = colors.orange, explain = "Made by Phoenix Software" },
     verified = { text = "\7 Verified", fg = colors.blue, explain = "Checked by Phoenix Software" },
@@ -229,7 +232,8 @@ local function card(x, y, cw, app)
     local b = BADGES[app.badge or ""]
     if hasUpdate(app) then mwrite(tx, y + 2, ui.fit("\24 Update", room), ORANGE, colors.lightGray)
     elseif installed[app.id] then mwrite(tx, y + 2, ui.fit("Installed", room), colors.gray, colors.lightGray)
-    elseif b then mwrite(tx, y + 2, ui.fit(b.text, room), b.fg, colors.lightGray) end
+    elseif b then mwrite(tx, y + 2, ui.fit(b.text, room), b.fg, colors.lightGray)
+    else mwrite(tx, y + 2, ui.fit(UNVERIFIED, room), colors.gray, colors.lightGray) end
     if y + 2 >= top and y <= bottom then hit(x, math.max(y, top), x + cw - 1, math.min(y + 2, bottom), function() showing = app scroll = 0 end) end
 end
 
@@ -306,7 +310,8 @@ local function drawPage(x, y, w)
     local by = app.author or "Unknown"
     local b = BADGES[app.badge or ""]
     mwrite(tx, y + 1, ui.fit(by, room), colors.gray, colors.white)
-    if b and #by + 1 + #b.text <= room then mwrite(tx + #by + 1, y + 1, b.text, b.fg, colors.white) end
+    if b and #by + 1 + #b.text <= room then mwrite(tx + #by + 1, y + 1, b.text, b.fg, colors.white)
+    elseif not b and #by + 1 + #UNVERIFIED <= room then mwrite(tx + #by + 1, y + 1, UNVERIFIED, colors.gray, colors.white) end
     local have = installed[app.id]
     local bx = tx
     if not busy then
