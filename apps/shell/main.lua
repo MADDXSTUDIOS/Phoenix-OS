@@ -43,6 +43,7 @@ function builtins.help()
     if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
     print(" uninstall <name>  remove a program")
+    print(" tools           Shell tools from the Ember Store")
     print(" lock, logoff, reboot, shutdown")
     print(" exit            close this window")
     term.setTextColor(colors.white)
@@ -169,6 +170,44 @@ function builtins.whatsnew() phoenix.launch("whatsnew") end
 function builtins.lock() phoenix.power.lock() end
 function builtins.logoff() phoenix.power.logoff() end
 
+-- Shell tools from the Ember Store: commands that live in /opt/<id>, typed here.
+local function tools()
+    local out = {}
+    if not fs.isDir("/opt") then return out end
+    for _, id in ipairs(fs.list("/opt")) do
+        local f = fs.open("/opt/" .. id .. "/app.cfg", "r")
+        if f then
+            local cfg = textutils.unserialize(f.readAll() or "") or {}
+            f.close()
+            if cfg.tool and type(cfg.command) == "string" and fs.exists("/opt/" .. id .. "/main.lua") then
+                out[#out + 1] = { id = id, command = cfg.command, name = cfg.name, summary = cfg.summary, usage = cfg.usage }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.command < b.command end)
+    return out
+end
+local function refreshTools()
+    for _, tl in ipairs(tools()) do
+        if not builtins[tl.command] then shell.setAlias(tl.command, "/opt/" .. tl.id .. "/main.lua") end
+    end
+end
+function builtins.tools()
+    local list = tools()
+    if #list == 0 then
+        print("No Shell tools installed. Get some from the Ember Store (Shell tools).")
+        return
+    end
+    for _, tl in ipairs(list) do
+        term.setTextColor(colors.orange)
+        write(tl.command)
+        term.setTextColor(colors.lightGray)
+        print("  " .. (tl.summary or tl.name or ""))
+        for _, u in ipairs(type(tl.usage) == "table" and tl.usage or {}) do print("    " .. u) end
+    end
+    term.setTextColor(colors.white)
+end
+
 local function prompt()
     local dir = shell.dir()
     if dir == home then dir = "~" elseif dir:sub(1, #home + 1) == home .. "/" then dir = "~" .. dir:sub(#home + 1) else dir = "/" .. dir end
@@ -184,6 +223,7 @@ end
 
 while running do
     term.setBackgroundColor(colors.black)
+    refreshTools()
     prompt()
     local line = read(nil, history)
     if line and line:match("%S") then

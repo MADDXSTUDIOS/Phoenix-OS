@@ -8,6 +8,7 @@
 - New: Settings > Storage shows what's using the disk, with a button to empty the Recycle Bin. You get a warning when the disk is nearly full.
 - Minesweeper, Solitaire and Paint have moved to the Ember Store, so they only take up space if you want them.
 - Ember Store: app pages show how much space an app takes, and an install that won't fit says so first.
+- Ember Store: Shell tools (under Commands). They install as commands you type in Shell instead of apps; type 'tools' in Shell to see what you've got and how to use them.
 
 ## 0.4.4
 - Ember Store badges: Official for apps made by Phoenix Software, Verified for other people's apps that Phoenix Software has checked.

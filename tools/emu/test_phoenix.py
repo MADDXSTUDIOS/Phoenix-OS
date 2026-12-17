@@ -1230,6 +1230,17 @@ def main():
     store_repo = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(REPO), "emberstorephoenixos"))
     os.makedirs(os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main"))
     shutil.copy(os.path.join(store_repo, "apps.cfg"), os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main"))
+    # a pretend Shell tool, served from the same place
+    cfg_path = os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main", "apps.cfg")
+    cat = open(cfg_path, encoding="latin-1").read().rstrip()
+    cat = cat[:cat.rfind("}")] + (
+        '    { id = "greeter", kind = "tool", command = "greet", name = "Greeter", author = "Test", category = "Tools",\n'
+        '      summary = "Says hello", usage = { "greet <name>" }, version = "1.0.0",\n'
+        '      files = { ["main.lua"] = "https://raw.githubusercontent.com/MADDXSTUDIOS/greeter/main/greet.lua" } },\n}\n')
+    open(cfg_path, "w", encoding="latin-1").write(cat)
+    os.makedirs(os.path.join(web, "MADDXSTUDIOS", "greeter", "main"))
+    with open(os.path.join(web, "MADDXSTUDIOS", "greeter", "main", "greet.lua"), "w") as f:
+        f.write('local name = ... or "nobody"\nprint("Hello, " .. name .. "!")\n')
     music = os.path.join(web, "MADDXSTUDIOS", "phoenix-music", "main")
     os.makedirs(music)
     with open(os.path.join(music, "phoenixmusic.lua"), "w") as f:
@@ -1304,6 +1315,30 @@ def main():
     y = next(i for i, r in enumerate(rows) if "Cancel" in r)
     e.click(rows[y].find("Remove") + 2, y + 1, settle=0.8)
     check(not os.path.exists(os.path.join(shop, "opt", "phoenix-music")), "Remove uninstalls it")
+    # Shell tools: installed as a command for Shell, not an app
+    p = e.find("Commands")
+    check(p, "the store has a Shell tools section (Commands)")
+    e.click(p[0] + 2, p[1], settle=0.5)
+    p = e.find("Greeter")
+    e.click(p[0] + 1, p[1], settle=0.5)
+    check("open Shell and type" in text(e) and "greet <name>" in text(e), "a Shell tool's page says how to use it")
+    p = e.find(" Install ")
+    e.click(p[0] + 2, p[1], settle=1.5)
+    check("Open Shell" in text(e), "once installed, it offers to open Shell")
+    shot(e, "30c_store_shell_tool")
+    p = e.find(" Open Shell ")
+    e.click(p[0] + 2, p[1], settle=1)
+    e.type("greet Aaron")
+    e.key("enter", settle=0.8)
+    check("Hello, Aaron!" in text(e), "the tool runs as a Shell command")
+    e.type("tools")
+    e.key("enter", settle=0.5)
+    check("greet <name>" in text(e) and "Says hello" in text(e), "'tools' lists installed Shell tools")
+    shot(e, "30d_shell_tools")
+    gcfg = open(os.path.join(shop, "opt", "greeter", "app.cfg"), encoding="latin-1").read()
+    check("tool = true" in gcfg and 'command = "greet"' in gcfg, "it's installed as a tool (so it stays out of the Start menu)")
+    e.type("exit")
+    e.key("enter", settle=0.5)
     # a broken list on GitHub: the store shows the last one that worked, and says so
     live = os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main", "apps.cfg")
     good = open(live, "rb").read()

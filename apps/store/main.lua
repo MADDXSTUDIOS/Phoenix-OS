@@ -50,7 +50,8 @@ local function visible()
         local match = q == "" or app.name:lower():find(q, 1, true) or (app.summary or ""):lower():find(q, 1, true)
             or (app.category or ""):lower():find(q, 1, true)
         local want = section == "explore" or (section == "installed" and installed[app.id])
-            or (section == "updates" and hasUpdate(app)) or (app.category or "Other") == section
+            or (section == "updates" and hasUpdate(app)) or (section == "tools" and app.kind == "tool")
+            or (app.category or "Other") == section
         if match and want then out[#out + 1] = app end
     end
     return out
@@ -123,7 +124,9 @@ end
 
 local function open(app)
     local have = installed[app.id]
-    if have then phoenix.launch(have.id) end
+    if not have then return end
+    -- a Shell tool is used from Shell
+    if app.kind == "tool" then phoenix.launch("shell") else phoenix.launch(have.id) end
 end
 
 ------------------------------------------------------------------ drawing helpers
@@ -152,7 +155,10 @@ local BADGES = {
     verified = { text = "\7 Verified", fg = colors.blue, explain = "Checked by Phoenix Software" },
 }
 
+-- Shell tools without their own icon: a little terminal
+local TOOL_ICON = { { "\136\144\128\128", "00ff", "ffff" }, { "\130\128\131\128", "0f0f", "ffff" } }
 local PLAIN_ICON = { { "\131\131\131\131", "bbbb", "0000" }, { "\143\143\143\143", "0000", "____" } }
+local function iconOf(app) return app.icon or (app.kind == "tool" and TOOL_ICON) or PLAIN_ICON end
 
 -- A button drawn by hand; returns its x range so clicks can find it.
 local function button(x, y, text, primary)
@@ -193,10 +199,11 @@ local function featuredApps()
     return out
 end
 
-local SECTION_ICON = { explore = "\4", installed = "\25", updates = "\24" }
+local SECTION_ICON = { explore = "\4", installed = "\25", updates = "\24", tools = ">" }
 local CAT_ICON = { Music = "\14", Games = "\6", Internet = "\7", Tools = "\15", Network = "\29" }
 local function sectionName(s)
-    return s == "explore" and "Explore" or s == "installed" and "Installed" or s == "updates" and "Updates" or s
+    return s == "explore" and "Explore" or s == "installed" and "Installed" or s == "updates" and "Updates"
+        or s == "tools" and "Shell tools" or s
 end
 
 ------------------------------------------------------------------ the main area
@@ -225,7 +232,7 @@ end
 -- one app as a card: icon, name, one line about it, badge (or what's going on with it)
 local function card(x, y, cw, app)
     mfill(x, y, cw, 3, colors.lightGray)
-    micon(x + 1, y, app.icon or PLAIN_ICON, colors.lightGray)
+    micon(x + 1, y, iconOf(app), colors.lightGray)
     local tx, room = x + 5, cw - 5
     mwrite(tx, y, ui.fit(app.name, room), colors.black, colors.lightGray)
     mwrite(tx, y + 1, ui.fit(app.summary or "", room), colors.gray, colors.lightGray)
@@ -255,7 +262,7 @@ local function drawHome(x, y, w)
         local app = feats[featured]
         mfill(x, y, w, 5, DARK)
         mwrite(x + 1, y, "FEATURED", ORANGE, DARK)
-        local icon = app.iconBig or app.icon or PLAIN_ICON
+        local icon = app.iconBig or iconOf(app)
         micon(x + 1, y + 1, icon, DARK)
         local tx = x + 2 + #icon[1][1]
         mwrite(tx, y + 1, ui.fit(app.name, w - (tx - x) - 1), colors.white, DARK)
@@ -302,7 +309,7 @@ local function drawPage(x, y, w)
     local app = showing
     mbutton(x, y, "\17 " .. sectionName(section), false, function() showing = nil scroll = 0 end)
     y = y + 2
-    local icon = (app.iconBig and w >= 30) and app.iconBig or app.icon or PLAIN_ICON
+    local icon = (app.iconBig and w >= 30) and app.iconBig or iconOf(app)
     micon(x, y, icon, colors.white)
     local tx = x + #icon[1][1] + 2
     local room = w - (tx - x)
@@ -319,11 +326,22 @@ local function drawPage(x, y, w)
             bx = mbutton(bx, y + 2, "Install", true, function() install(app) end) + 1
         else
             if hasUpdate(app) then bx = mbutton(bx, y + 2, "Update", true, function() install(app) end) + 1 end
-            bx = mbutton(bx, y + 2, "Open", not hasUpdate(app), function() open(app) end) + 1
+            bx = mbutton(bx, y + 2, app.kind == "tool" and "Open Shell" or "Open", not hasUpdate(app), function() open(app) end) + 1
             bx = mbutton(bx, y + 2, "Remove", false, function() remove(app) end) + 1
         end
     end
     y = y + math.max(#icon, 3) + 1
+    if app.kind == "tool" and type(app.command) == "string" then
+        -- how to use it: the command, and examples
+        mwrite(x, y, ui.fit("Shell tool: open Shell and type", w), colors.black, colors.white)
+        y = y + 1
+        local lines = type(app.usage) == "table" and app.usage or { app.command }
+        for _, u in ipairs(lines) do
+            mwrite(x, y, ui.fit(" " .. tostring(u), w), colors.white, colors.black)
+            y = y + 1
+        end
+        y = y + 1
+    end
     if not b then
         -- other people's apps: not checked by us, so say so
         for _, line in ipairs(ui.wrap("\19 Not checked by Phoenix Software. It may not work properly in Phoenix OS.", w)) do
@@ -391,6 +409,9 @@ function main:draw()
         for r = 2, h - (status ~= "" and 1 or 0) do write(1, r, (" "):rep(sw), nil, colors.black) end
         local items = { "explore" }
         for _, c in ipairs(categories()) do items[#items + 1] = c end
+        for _, app in ipairs(apps or {}) do
+            if app.kind == "tool" then items[#items + 1] = "tools" break end
+        end
         items[#items + 1] = false
         items[#items + 1] = "installed"
         items[#items + 1] = "updates"
@@ -402,7 +423,8 @@ function main:draw()
                 local bg = on and DARK or colors.black
                 write(1, y, (" "):rep(sw), nil, bg)
                 if on then write(1, y, "\149", ORANGE, bg) end
-                local label = (SECTION_ICON[it] or CAT_ICON[it] or "\7") .. " " .. sectionName(it)
+                -- (Shell tools is "Commands" here: the sidebar is narrow)
+                local label = (SECTION_ICON[it] or CAT_ICON[it] or "\7") .. " " .. (it == "tools" and "Commands" or sectionName(it))
                 local n = it == "updates" and updateCount() or 0
                 local room = sw - 1 - (n > 0 and #tostring(n) + 1 or 0)
                 write(2, y, ui.fit(label, room), on and colors.white or colors.lightGray, bg)

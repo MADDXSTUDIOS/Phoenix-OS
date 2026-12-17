@@ -813,7 +813,8 @@ function K.scanApps()
                     local f = orig.fs.open(cfg, "r")
                     local app = textutils.unserialize(f.readAll() or "")
                     f.close()
-                    if type(app) == "table" and type(app.name) == "string" then
+                    -- Shell tools (from the Ember Store) are commands, not apps
+                    if type(app) == "table" and type(app.name) == "string" and not app.tool then
                         app.id, app.dir = id, dir
                         if app.group == nil then app.group = "Programs" end
                         if app.group == false then app.group = nil end
