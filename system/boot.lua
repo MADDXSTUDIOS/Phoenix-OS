@@ -1,5 +1,5 @@
 -- Phoenix OS boot: check the computer, load the system and start the kernel.
-local VERSION = "0.4.3-dev"
+local VERSION = "0.4.4-dev"
 -- Development builds (version ending in -dev) get extras that release builds leave out:
 -- switching update branch, and touch-screen help for testing in the CraftOS-PC phone app.
 local DEV = VERSION:find("%-dev$") ~= nil

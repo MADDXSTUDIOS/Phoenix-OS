@@ -85,18 +85,6 @@ local function backdrop(form, W, H, extra)
         onClick = function() sys.kernel.power("reboot") end }))
     form:add(ui.button({ x = W - 21, y = H, text = "Shut down", bg = colors.gray, fg = colors.white,
         onClick = function() sys.kernel.power("shutdown") end }))
-    -- Development builds on the CraftOS-PC phone app: a button for the on-screen keyboard
-    if sys.touch and mobile.openKeyboard then
-        form:add(ui.button({ x = 2, y = H, text = "\127 Keyboard", bg = colors.gray, fg = colors.white, onClick = function()
-            local open = sys.wm.keyboardOpen
-            if mobile.isKeyboardOpen then
-                local ok, isOpen = pcall(mobile.isKeyboardOpen)
-                if ok then open = isOpen end
-            end
-            sys.wm.keyboardOpen = not open
-            pcall(mobile.openKeyboard, not open)
-        end }))
-    end
 end
 
 -- The top row for a block of `rows` rows, centred in the clear space between the

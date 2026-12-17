@@ -30,7 +30,7 @@ LOW_CHARS = {
 
 class Emu:
     def __init__(self, lua_dir, root, w=51, h=19, colour=True, computer_id=0, http_dir=None,
-                 http_prefix=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None):
+                 http_prefix=None, http_map=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None):
         """lua_dir: CC:Tweaked's data/computercraft/lua folder (holds bios.lua and rom/)."""
         self.w, self.h = w, h
         self.lua_dir = os.path.abspath(lua_dir)
@@ -77,6 +77,7 @@ class Emu:
             cfg["monitors"] = L.table_from({k: L.table_from(list(v)) for k, v in monitors.items()})
         if drives:
             cfg["drives"] = L.table_from({k: True for k in drives})
+        custom_map = http_map
         if http_dir:
             def http_map(url):
                 if http_prefix and not url.startswith(http_prefix):
@@ -85,6 +86,8 @@ class Emu:
                 path = os.path.join(http_dir, rel)
                 return path if os.path.isfile(path) else None
             cfg["http_map"] = http_map
+        if custom_map:
+            cfg["http_map"] = custom_map
         with open(os.path.join(HERE, "emu.lua"), encoding="latin-1") as f:
             ctor = L.execute(f.read())
         self.E = ctor(py, L.table_from(cfg))

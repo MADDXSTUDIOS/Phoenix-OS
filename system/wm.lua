@@ -341,11 +341,10 @@ function WM.flush()
     -- On CraftOS-PC for phones and tablets, open the on-screen keyboard while a
     -- text box has the cursor, and put it away again afterwards.
     if sys.touch and mobile.openKeyboard then
-        -- only when that changes, so the taskbar's keyboard button can still open it by hand
+        -- only when that changes, so the app's own keyboard button can still open it by hand
         local typing = buf ~= nil and buf.getCursorBlink() == true
         if typing ~= WM.wasTyping then
             WM.wasTyping = typing
-            WM.keyboardOpen = typing
             pcall(mobile.openKeyboard, typing)
         end
     end

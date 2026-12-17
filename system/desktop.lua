@@ -334,10 +334,6 @@ local function scanTray()
         { id = "net", char = "\29", on = #modems > 0, modems = modems },
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
-    -- On CraftOS-PC for phones and tablets: a button to bring up the on-screen keyboard.
-    if sys.touch and mobile.openKeyboard then
-        table.insert(D.tray, 1, { id = "keyboard", char = "\127", on = true })
-    end
 end
 
 function D.refreshTray()
@@ -346,16 +342,6 @@ function D.refreshTray()
 end
 
 local function trayDetails(item)
-    if item.id == "keyboard" then
-        local open = sys.wm.keyboardOpen
-        if mobile.isKeyboardOpen then
-            local ok, isOpen = pcall(mobile.isKeyboardOpen)
-            if ok then open = isOpen end
-        end
-        sys.wm.keyboardOpen = not open
-        pcall(mobile.openKeyboard, not open)
-        return
-    end
     local lines = {}
     if item.id == "net" then
         if #item.modems == 0 then

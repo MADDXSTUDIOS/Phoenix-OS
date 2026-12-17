@@ -1,4 +1,7 @@
-# id = 0.4.3
+# id = 0.4.4
+## 0.4.4
+- Ember Store badges: Official for apps made by Phoenix Software, Verified for other people's apps that Phoenix Software has checked.
+
 ## 0.4.3
 - New Open and Save boxes: a little file manager instead of typing a path. Places down the side (Home, Documents, Desktop, Computer, floppies), folders and files with sizes, New folder, and it asks before replacing a file. Used by Paint, Editor, Text Viewer and Add Program.
 - Add Program can add a program that's already on the computer: tap Browse.
