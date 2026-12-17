@@ -1,18 +1,19 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 0.4.5-dev
-# build = 0893aae8395d876f
+# build = 969e1763d0002056
 # hash startup.lua 4836be490f96587e
-# hash system/boot.lua a9fe80be597c8fb5
+# hash system/boot.lua ae37dd35ca13d20c
 # hash system/desktop.lua 507bb3cf5fd3d5f5
 # hash system/eula.txt 4d5af976f9264a03
-# hash system/kernel.lua 42b6028a1932b9ca
+# hash system/kernel.lua ff8ad3309319d8e9
 # hash system/login.lua 4e3ee7220d6d42a1
 # hash system/repair.lua 6e42da2dc0b17afa
 # hash system/shelllib.lua 0d4765e408c9e2ea
 # hash system/theme.lua 67c500cc154dae34
 # hash system/users.lua e0846229fa92a771
 # hash system/wallpaper.lua 50d47cb7d4298f86
-# hash system/whatsnew.txt c69a7e03c23fe01e
+# hash system/whatsnew.txt 77b7d26fa95d22ca
+# hash system/wipe.lua c32320cbec8c59c4
 # hash system/wm.lua b5536fabfeddeb48
 # hash lib/icons.lua b48491b164ee5bd1
 # hash lib/installer.lua dd6c891959c8080f
@@ -39,7 +40,7 @@
 # hash apps/settings/app.cfg e4527f49be32838b
 # hash apps/settings/main.lua 1a9a74a94df75a23
 # hash apps/shell/app.cfg a52a6d224bf90e66
-# hash apps/shell/main.lua 0fe3490e8ffff8da
+# hash apps/shell/main.lua 84b00bb28c452225
 # hash apps/store/app.cfg 9070483d9b157f26
 # hash apps/store/main.lua 4d4e7d329ce955e8
 # hash apps/taskmgr/app.cfg 2b9543c0e4a432df
@@ -60,6 +61,7 @@ system/theme.lua
 system/users.lua
 system/wallpaper.lua
 system/whatsnew.txt
+system/wipe.lua
 system/wm.lua
 lib/icons.lua
 lib/installer.lua

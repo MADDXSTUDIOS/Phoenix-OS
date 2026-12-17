@@ -44,6 +44,7 @@ function builtins.help()
     print(" install <code|link> <name>  add a program")
     print(" uninstall <name>  remove a program")
     print(" tools           Shell tools from the Ember Store")
+    print(" wipe            delete every account, setting and app")
     print(" lock, logoff, reboot, shutdown")
     print(" exit            close this window")
     term.setTextColor(colors.white)
@@ -166,6 +167,33 @@ function builtins.uninstall(...)
 end
 
 function builtins.whatsnew() phoenix.launch("whatsnew") end
+
+-- Wipe: every account, setting and Store app goes, and everyone's files unless kept.
+-- Needs an administrator, their password again, and WIPE typed out.
+function builtins.wipe()
+    if not needAdmin("wipe Phoenix OS") then return end
+    term.setTextColor(colors.orange)
+    print("Wipe Phoenix OS")
+    term.setTextColor(colors.lightGray)
+    print("Deletes every account and setting, and every app from the Ember Store. Phoenix OS then starts again from first-run setup.")
+    term.setTextColor(colors.white)
+    write("Keep everyone's files (documents and so on)? (y/n) ")
+    local keep = (read() or ""):lower():sub(1, 1) == "y"
+    if keep then
+        print("Files are kept. Make an account with the same name again to get its files back.")
+    else
+        term.setTextColor(colors.red)
+        print("Everyone's files will be deleted as well.")
+    end
+    term.setTextColor(colors.yellow)
+    print("This can't be undone.")
+    term.setTextColor(colors.white)
+    write("Type WIPE to go ahead: ")
+    if (read() or "") ~= "WIPE" then print("Nothing was wiped.") return end
+    write("Administrator password: ")
+    local ok, err = phoenix.power.wipe(read("\7") or "", keep)
+    if not ok then printError(err) print("Nothing was wiped.") end
+end
 
 function builtins.lock() phoenix.power.lock() end
 function builtins.logoff() phoenix.power.logoff() end

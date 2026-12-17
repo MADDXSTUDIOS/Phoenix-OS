@@ -1145,6 +1145,23 @@ function K.makeApi(p)
         reboot = function() K.power("reboot") end,
         logoff = function() K.power("logoff") end,
         lock = function() K.power("lock") end,
+        -- delete every account, setting and Store app (and /usr unless keepFiles),
+        -- then restart into first-run setup. Administrators only, and the administrator's
+        -- password again (whoever signed off this program, if it was elevated), so a
+        -- computer left signed in can't be wiped by whoever walks up to it.
+        wipe = function(password, keepFiles)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            local who = p.elevatedBy or p.user
+            local u = privileged(sys.users.verify, who, tostring(password or ""))
+            if not (u and u.admin) then
+                K.log("WARN", "Wrong password for a wipe by " .. p.user)
+                return false, "That isn't " .. who .. "'s password"
+            end
+            K.log("WARN", p.user .. " wiped Phoenix OS" .. (keepFiles and " (files kept)" or ""))
+            K.wipeKeep = keepFiles == true
+            K.power("wipe")
+            return true
+        end,
     }
 
     A.users = {
@@ -1568,6 +1585,30 @@ local function doPending()
         sys.wm.splash(action == "reboot" and "Restarting..." or "Shutting down...")
         K.unpatch()
         if action == "reboot" then orig.os.reboot() else orig.os.shutdown() end
+    elseif action == "wipe" then
+        K.endSession()
+        sys.wm.splash("Wiping...")
+        privileged(function()
+            -- same as recovery's wipe (/system/wipe.lua): the update branch is kept
+            local updateCfg
+            if orig.fs.exists("/etc/update.cfg") then
+                local f = orig.fs.open("/etc/update.cfg", "r")
+                updateCfg = f.readAll()
+                f.close()
+            end
+            for _, path in ipairs({ "/etc", "/opt", "/tmp" }) do
+                if orig.fs.exists(path) then orig.fs.delete(path) end
+            end
+            if not K.wipeKeep and orig.fs.exists("/usr") then orig.fs.delete("/usr") end
+            if updateCfg then
+                orig.fs.makeDir("/etc")
+                local f = orig.fs.open("/etc/update.cfg", "w")
+                f.write(updateCfg)
+                f.close()
+            end
+        end)
+        K.unpatch()
+        orig.os.reboot()
     end
 end
 

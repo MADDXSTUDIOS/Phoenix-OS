@@ -94,6 +94,9 @@ local function recoveryShell()
     term.setTextColour(colors.yellow)
     print("  repair   download Phoenix OS again")
     print("           (keeps accounts, settings and files)")
+    term.setTextColour(colors.red)
+    print("  wipe     delete every account, setting and app")
+    print("           (start again from setup)")
     term.setTextColour(colors.white)
     print("  reboot   start Phoenix OS again")
     print()
@@ -102,6 +105,7 @@ local function recoveryShell()
     print("Phoenix OS, and updates may undo your changes.")
     term.setTextColour(colors.white)
     if shell and fs.exists("/system/repair.lua") then shell.setAlias("repair", "/system/repair.lua") end
+    if shell and fs.exists("/system/wipe.lua") then shell.setAlias("wipe", "/system/wipe.lua") end
 end
 
 local function resetScreen()
