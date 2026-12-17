@@ -7,6 +7,7 @@ local form = ui.form(t)
 local pages = { "Personalise", "Users", "Updates", "Display" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
 pages[#pages + 1] = "Devices" -- what's attached; dev builds in CraftOS-PC can add pretend ones too
+pages[#pages + 1] = "Storage" -- what's using the disk
 pages[#pages + 1] = "About" -- always last
 local function pageOf(name)
     for i, n in ipairs(pages) do if n == name then return i end end
@@ -16,6 +17,7 @@ local page = 1
 local startWith = ... -- "update": opened from the update notification; "about": the About page
 if startWith == "update" then page = pageOf("Updates") end
 if startWith == "about" then page = pageOf("About") end
+if startWith == "storage" then page = pageOf("Storage") end
 local NAV = 13
 local rebuild
 
@@ -37,6 +39,79 @@ local function heading(x, text)
 end
 
 local build = {}
+
+-- How much a file or folder takes up (folders: everything in them it's allowed to see).
+local function sizeOf(path)
+    local ok, total = pcall(function()
+        if not fs.exists(path) then return 0 end
+        if not fs.isDir(path) then return fs.getSize(path) end
+        local n = 0
+        for _, name in ipairs(fs.list(path)) do n = n + sizeOf(fs.combine(path, name)) end
+        return n
+    end)
+    return ok and total or 0
+end
+
+-- Storage: a bar of used and free space, and what's using it.
+build[7] = function(x, w, h)
+    heading(x, "Storage")
+    local cap = fs.getCapacity and fs.getCapacity("/") or nil
+    local free = fs.getFreeSpace("/")
+    if cap then
+        local used = cap - free
+        local barW = w
+        local fill = math.floor(used / cap * barW + 0.5)
+        local low = free < cap * 0.1
+        form:add({ x = x, y = 4, w = barW, h = 1, hit = function() return false end, draw = function(_, tt)
+            tt.setCursorPos(x, 4)
+            tt.setBackgroundColour(low and colors.red or colors.orange)
+            tt.write((" "):rep(fill))
+            tt.setBackgroundColour(colors.lightGray)
+            tt.write((" "):rep(barW - fill))
+        end })
+        form:add(ui.label({ x = x, y = 5, w = w, text = human(used) .. " used of " .. human(cap) .. ", " .. human(free) .. " free",
+            fg = low and colors.red or colors.gray }))
+    else
+        form:add(ui.label({ x = x, y = 4, w = w, text = human(free) .. " free" }))
+    end
+    local function phoenixSize()
+        local n = sizeOf("/startup.lua")
+        for _, d in ipairs({ "/system", "/lib", "/apps" }) do n = n + sizeOf(d) end
+        return n
+    end
+    local rows = {
+        { "Phoenix OS", phoenixSize() },
+        { "Apps from the Store", sizeOf("/opt") },
+        { "Your files", sizeOf("/usr/" .. user) - sizeOf("/usr/" .. user .. "/.trash") },
+        { "Your Recycle Bin", sizeOf("/usr/" .. user .. "/.trash") },
+    }
+    if admin then
+        local others = 0
+        if fs.isDir("/usr") then
+            for _, name in ipairs(fs.list("/usr")) do
+                if name ~= user then others = others + sizeOf("/usr/" .. name) end
+            end
+        end
+        rows[#rows + 1] = { "Other people's files", others }
+        rows[#rows + 1] = { "Settings and logs", sizeOf("/etc") }
+    end
+    for i, r in ipairs(rows) do
+        local label, size = r[1], human(r[2])
+        form:add(ui.label({ x = x, y = 6 + i, w = w - #size - 1, text = label }))
+        form:add(ui.label({ x = x + w - #size, y = 6 + i, w = #size, text = size, fg = colors.gray }))
+    end
+    local trash = require("trash")
+    local n = #trash.list()
+    if n > 0 then
+        form:add(ui.button({ x = x, y = 8 + #rows, text = "Empty Recycle Bin", onClick = function()
+            if ui.message(t, "Empty Recycle Bin", "Delete all " .. n .. " items for good? This can't be undone.", { "Empty", "Cancel" }) == 1 then
+                trash.empty()
+                phoenix.refreshDesktop()
+                rebuild()
+            end
+        end }))
+    end
+end
 
 -- Standard users: an administrator signs off with their password (User Account
 -- Control), and then this Settings window can change everything.
@@ -625,7 +700,7 @@ rebuild = function()
         onSelect = function(_, i)
             if i ~= page then page = i; rebuild() end
         end }))
-    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6 })[pages[page]]](NAV + 3, w - NAV - 4, h)
+    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6, Storage = 7 })[pages[page]]](NAV + 3, w - NAV - 4, h)
     form:setFocus(nav)
 end
 

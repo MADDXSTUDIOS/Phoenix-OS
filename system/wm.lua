@@ -538,9 +538,20 @@ function WM.size() return W, H end
 -- The last screen row above the taskbar, and the taskbar's height.
 function WM.desk() return D, B end
 
+-- Everything that popped up this session, newest first, for the notification centre
+-- (the bell on the taskbar). Cleared at sign-out.
+WM.log, WM.unread = {}, 0
+function WM.remember(title, text)
+    table.insert(WM.log, 1, { title = title, text = text or "", time = os.epoch("utc") })
+    while #WM.log > 30 do table.remove(WM.log) end
+    WM.unread = WM.unread + 1
+    WM.dirty = true
+end
+
 -- A small message window owned by the system.
 function WM.alert(title, text, maxLines)
     if not sys.kernel.session then return end
+    WM.remember(title, text)
     local ui = sys.ui
     local lines = ui.wrap(text, 34)
     maxLines = math.min(maxLines or 8, math.max(3, D - 7))
@@ -569,6 +580,7 @@ end
 -- Each button closes the box, then runs its function (if it has one).
 function WM.notify(n)
     local ui = sys.ui
+    if not n.noLog then WM.remember(n.title, n.text) end
     local hex = hexOf
     local w = math.min(W - 2, math.max(30, #n.title + 6))
     local lines = ui.wrap(n.text or "", w - 4)

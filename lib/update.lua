@@ -162,10 +162,55 @@ function U.download(info, progress)
     return got
 end
 
+-- Slims a Lua file for installing: comments and indentation out, line breaks kept (so
+-- error messages still give the right line numbers). Strings are never touched.
+function U.slim(src)
+    local out, i, n = {}, 1, #src
+    local function code(run)
+        out[#out + 1] = (run:gsub("\n[ \t]+", "\n"):gsub("[ \t]+\n", "\n"))
+    end
+    while i <= n do
+        local c = src:sub(i, i)
+        if c == "-" and src:sub(i + 1, i + 1) == "-" then
+            local eq = src:match("^%-%-%[(=*)%[", i)
+            if eq then
+                local _, e = src:find("]" .. eq .. "]", i + 4 + #eq, true)
+                out[#out + 1] = (src:sub(i, e or n):gsub("[^\n]", ""))
+                i = (e or n) + 1
+            else
+                i = src:find("\n", i, true) or n + 1
+            end
+        elseif c == '"' or c == "'" then
+            local j = i + 1
+            while j <= n do
+                local d = src:sub(j, j)
+                if d == "\\" then j = j + 2
+                elseif d == c or d == "\n" then break
+                else j = j + 1 end
+            end
+            out[#out + 1] = src:sub(i, j)
+            i = j + 1
+        elseif c == "[" and src:match("^%[=*%[", i) then
+            local eq = src:match("^%[(=*)%[", i)
+            local _, e = src:find("]" .. eq .. "]", i + 2 + #eq, true)
+            out[#out + 1] = src:sub(i, e or n)
+            i = (e or n) + 1
+        else
+            local j = src:find("[%-\"'%[]", i + 1) or n + 1
+            code(src:sub(i, j - 1))
+            i = j
+        end
+    end
+    return (table.concat(out):gsub("^[ \t]+", ""))
+end
+
 -- Write what U.download fetched. Nothing in here waits, so it runs in one go.
+-- Lua files are slimmed as they're written (a third smaller); the fingerprints in the
+-- file list are of the full files on GitHub, and updates compare file lists, not disks.
 function U.apply(info, got)
     for path, body in pairs(got) do
         if not managed(path) then return nil, "Refusing to write " .. path end
+        if path:match("%.lua$") then body = U.slim(body) end
         local f, err = fs.open("/" .. path, "wb")
         if not f then return nil, "Couldn't write " .. path .. ": " .. tostring(err) end
         f.write(body)

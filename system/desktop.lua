@@ -331,6 +331,7 @@ local function scanTray()
         end
     end
     D.tray = {
+        { id = "notes", char = "\4" },
         { id = "net", char = "\29", on = #modems > 0, modems = modems },
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
@@ -352,21 +353,62 @@ local function trayDetails(item)
             end
         end
         lines[#lines + 1] = http and "Internet (http) is on." or "Internet (http) is off on this server."
-        sys.wm.notify({ title = "Network", text = table.concat(lines, " ") })
+        sys.wm.notify({ title = "Network", text = table.concat(lines, " "), noLog = true })
     else
         if #item.speakers == 0 then
             lines[#lines + 1] = "No speaker attached."
         else
             lines[#lines + 1] = "Speaker on " .. table.concat(item.speakers, ", ") .. "."
         end
-        sys.wm.notify({ title = "Sound", text = table.concat(lines, " ") })
+        sys.wm.notify({ title = "Sound", text = table.concat(lines, " "), noLog = true })
     end
+end
+
+-- The notification centre: everything that's popped up since signing in.
+local function notifications()
+    local WM = sys.wm
+    WM.unread = 0
+    WM.dirty = true
+    local ui = sys.ui
+    sys.kernel.privileged(sys.kernel.spawn, {
+        name = "Notifications", system = true,
+        window = { title = "Notifications", w = 40, h = 14 },
+        fn = function()
+            local t = term.current()
+            local form = ui.form(t, { bg = colors.white })
+            local area
+            local function fill()
+                local w = t.getSize()
+                local lines = {}
+                if #WM.log == 0 then lines[1] = "Nothing yet. Messages that pop up show here." end
+                for _, n in ipairs(WM.log) do
+                    lines[#lines + 1] = os.date("%H:%M", math.floor(n.time / 1000)) .. "  " .. n.title
+                    for _, l in ipairs(ui.wrap(n.text, w - 4)) do lines[#lines + 1] = "  " .. l end
+                    lines[#lines + 1] = ""
+                end
+                area.lines, area.sy = lines, 0
+            end
+            local function layout()
+                local w, h = t.getSize()
+                form:clear()
+                area = form:add(ui.textarea({ x = 2, y = 2, w = w - 2, h = h - 4, readonly = true, lines = {} }))
+                fill()
+                form:add(ui.button({ x = w - 11, y = h - 1, w = 11, text = "Clear all", focusable = false,
+                    onClick = function() WM.log = {} fill() end }))
+                form:add(ui.button({ x = 2, y = h - 1, w = 7, text = "Close", focusable = false,
+                    onClick = function() form.done = true end }))
+            end
+            form.onResize = layout
+            layout()
+            ui.run(form)
+        end,
+    })
 end
 
 local function clockDetails()
     local real = os.date("%A %d %B %Y, %H:%M")
     local game = "Day " .. os.day() .. ", " .. textutils.formatTime(os.time(), true)
-    sys.wm.notify({ title = "Date and time", text = real .. ". In game: " .. game .. "." })
+    sys.wm.notify({ title = "Date and time", text = real .. ". In game: " .. game .. ".", noLog = true })
 end
 
 ------------------------------------------------------------------ taskbar
@@ -475,6 +517,7 @@ function D.taskbar(rowsN)
     for _, item in ipairs(D.tray) do
         item.x = width + 2
         local colour = item.on and theme.taskbarText or colors.lightGray
+        if item.id == "notes" then colour = sys.wm.unread > 0 and colors.orange or colors.lightGray end
         if item.id == "sound" and K.getSetting("sound.muted", false) then colour = colors.red end
         plain(" " .. item.char, text .. hexOf(colour), bar:rep(2))
     end
@@ -801,7 +844,9 @@ function D.taskbarClick(button, x)
     end
     for _, item in ipairs(D.tray) do
         if item.x and (x == item.x or x == item.x - 1) then
-            if item.id == "sound" then volumePanel(item, item.x) else trayDetails(item) end
+            if item.id == "sound" then volumePanel(item, item.x)
+            elseif item.id == "notes" then notifications()
+            else trayDetails(item) end
             return
         end
     end

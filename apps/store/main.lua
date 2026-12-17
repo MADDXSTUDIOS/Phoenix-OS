@@ -319,6 +319,13 @@ local function drawPage(x, y, w)
         end
     end
     y = y + math.max(#icon, 3) + 1
+    if not b then
+        -- other people's apps: not checked by us, so say so
+        for _, line in ipairs(ui.wrap("\19 Not checked by Phoenix Software. It may not work properly in Phoenix OS.", w)) do
+            mwrite(x, y, line, ORANGE, colors.white)
+            y = y + 1
+        end
+    end
     mwrite(x, y, ("\140"):rep(w), colors.lightGray, colors.white)
     y = y + 1
     for _, line in ipairs(ui.wrap(app.description or app.summary or "", w)) do
@@ -331,6 +338,9 @@ local function drawPage(x, y, w)
     }
     if have then info[#info + 1] = { "Installed", tostring(have.version) } end
     info[#info + 1] = { "Category", app.category or "Other" }
+    if type(app.size) == "number" then
+        info[#info + 1] = { "Size", app.size >= 1024 and (math.ceil(app.size / 1024) .. " KB") or (app.size .. " bytes") }
+    end
     if b then info[#info + 1] = { "Publisher", b.explain } end
     if app.needs then info[#info + 1] = { "Needs:", app.needs } end
     for _, kv in ipairs(info) do

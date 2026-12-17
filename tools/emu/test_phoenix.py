@@ -69,6 +69,13 @@ def install(root):
             shutil.copytree(src, dst)
         else:
             shutil.copy2(src, dst)
+    # Phoenix Software's own apps that moved to the Ember Store (games, Paint): installed
+    # here as if from the store, so their tests still run
+    store = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(REPO), "emberstorephoenixos"))
+    for app in ("minesweeper", "solitaire", "paint"):
+        src = os.path.join(store, "apps", app)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(root, "opt", app))
 
 
 GROUPED = {"Shell": "Utilities", "Settings": "Utilities", "Tasks": "Utilities", "Editor": "Programs", "Clock": "Programs",
@@ -346,6 +353,35 @@ def main():
     e.click(p[0] + 1, p[1], settle=0.3)
     check("Untitled - Editor" in text(e), "Don't save starts a fresh file")
     check(open(saved).read().count("!") == 0, "without saving the change")
+    # code mode: a Lua file gets colours, line numbers, indenting help and Run
+    ctrl("s")
+    for _ in range(14):
+        e.key("backspace", settle=0.01)
+    e.type("big.lua")
+    e.key("enter", settle=0.5)
+    e.type("local n = 5 -- five")
+    e.key("enter")
+    e.type("if n > 1 then")
+    e.key("enter")
+    e.type('print("big")')
+    e.key("enter")
+    e.type("end")
+    ctrl("s")
+    e.run(0.3)
+    lua = os.path.join(root, "usr", "aaron", "documents", "big.lua")
+    check(open(lua).read() == 'local n = 5 -- five\nif n > 1 then\n    print("big")\nend\n',
+          "code mode indents after 'then' and steps back out for 'end'")
+    t = text(e)
+    check("Lua" in t and " 1 " in t and " 4 " in t, "a .lua file shows line numbers and says Lua")
+    rows = e.dump()
+    fg = rows[1]
+    y = next(i for i, r in enumerate(e.screen()) if "local n = 5" in r)
+    x = e.screen()[y].find("local")
+    check(fg[y][x] != fg[y][x + 8], "and its code is in colour (keywords differ from names)")
+    shot(e, "13d_editor_code")
+    e.key("f5", settle=1)
+    check("Program finished" in text(e) and "big" in text(e), "F5 runs it in its own window")
+    e.key("space", settle=0.5)  # "press any key to close"
     e.click(e.w - 1, 1, settle=0.3)
 
     # ---- viewer: Files opens text files read-only; File > Edit hands over to the editor
@@ -710,6 +746,24 @@ def main():
     e.click(*swatch("4"), settle=0.3)
     check(e.dump()[2][9][10] == "4" and "e" in e.dump()[2][4], "the background turns yellow and the drawing stays")
     shot(e, "33b_paint_background")
+    # Line and Box: drag from one corner to the other; Ctrl+Z undoes
+    p = e.find(" Box ")
+    e.click(p[0] + 1, p[1])
+    e.click(*swatch("5"))  # lime
+    e.drag(25, 4, 40, 10)
+    rows = e.dump()[2]
+    check(rows[3][24:40].count("5") == 16 and rows[9][24:40].count("5") == 16 and rows[6][24] == "5" and rows[6][30] != "5",
+          "Box draws an outline from corner to corner")
+    p = e.find(" Line ")
+    e.click(p[0] + 1, p[1])
+    e.drag(42, 4, 48, 10)
+    check(e.dump()[2][6][44] == "5", "Line draws a line")
+    shot(e, "33c_paint_shapes")
+    ctrl("z")
+    e.run(0.3)
+    check(e.dump()[2][6][44] != "5" and e.dump()[2][3][30] == "5", "Ctrl+Z undoes the last thing (the line, not the box)")
+    p = e.find(" Pen ")
+    e.click(p[0] + 1, p[1])
     p = e.find(" File ")
     e.click(p[0] + 1, p[1], settle=0.2)
     p = e.find(" Save ")
@@ -946,6 +1000,11 @@ def main():
     e.run(4)
     check((e.E.boots or 0) == boots + 1, "repair restarts")
     check(open(edited, encoding="latin-1").read() == original, "repair puts the edited file back")
+    installed_kernel = open(os.path.join(blank, "system", "kernel.lua"), encoding="latin-1").read()
+    source_kernel = open(os.path.join(REPO, "system", "kernel.lua"), encoding="latin-1").read()
+    check("-- " not in installed_kernel.split("\n")[0] and len(installed_kernel) < len(source_kernel) * 0.85
+          and installed_kernel.count("\n") == source_kernel.count("\n"),
+          "installed Lua is slimmed (no comments or indents, same line numbers)")
     sign_in(e, "admin", "pw")
     # a download that doesn't match its fingerprint is refused, and nothing changes
     with open(os.path.join(remote, "apps", "files", "main.lua"), "a") as f:
@@ -1579,6 +1638,19 @@ def main():
     p = e.find(" OK ")
     e.click(p[0] + 2, p[1], settle=0.3)
     check("Merry Christmas!" not in text(e), "OK closes it")
+    # the notification centre keeps it: the bell turns orange, and opens the list
+    bar_fg = e.dump()[1][e.h - 1]
+    bar = e.screen()[e.h - 1]
+    net_x = bar.rfind("#", 0, bar.rfind("#"))
+    bell_x = bar.rfind("#", 0, net_x)
+    check(bar_fg[bell_x] == "1", "the notification bell lights up orange after a message")
+    e.click(bell_x + 1, e.h, settle=0.5)
+    check("Notifications" in text(e) and "Merry Christmas!" in text(e) and "Clear all" in text(e),
+          "the bell opens the notification centre with what popped up")
+    shot(e, "48b_notifications")
+    check(e.dump()[1][e.h - 1][bell_x] != "1", "and the bell goes back to grey")
+    p = e.find(" Close ")
+    e.click(p[0] + 2, p[1], settle=0.3)
     menu(e, "Sign out")
     sign_in(e, "aaron", "pw")
     e.run(12)
@@ -1589,6 +1661,24 @@ def main():
     announce("# id = expired\n# title = Old news\n# until = 2000-01-01\nToo late.\n")
     e.run(310)
     check("Old news" not in text(e), "an expired message isn't shown")
+
+    # nearly full: a warning, with a way to see what's using the space
+    filler = os.path.join(ann, "usr", "aaron", "documents", "big.bin")
+    os.makedirs(os.path.dirname(filler), exist_ok=True)
+    cap, used_now = 1000000, sum(os.path.getsize(os.path.join(b, f)) for b, _d, fs_ in os.walk(ann) for f in fs_)
+    with open(filler, "wb") as f:
+        f.write(b"x" * max(0, cap - used_now - 60000))
+    e.run(70)
+    check("Running out of space" in text(e), "a nearly full disk warns you")
+    shot(e, "49_low_space")
+    p = e.find(" Storage ")
+    e.click(p[0] + 2, p[1], settle=1)
+    t = text(e)
+    check("Storage" in t and "used of" in t and "Your files" in t and "Phoenix OS" in t, "and opens Settings > Storage")
+    row = next(r for r in e.screen() if "Your files" in r)
+    check(re.search(r"Your files\s+\d+K", row) is not None, "with how much each thing takes up")
+    shot(e, "49b_storage")
+    os.remove(filler)
 
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")

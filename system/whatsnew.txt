@@ -1,4 +1,14 @@
-# id = 0.4.4
+# id = 0.4.5
+## 0.4.5
+- Editor is a code editor too: Lua files get colours, line numbers, smarter indenting, and Code > Run (F5) to try what you've written.
+- Paint: new Line and Box tools (drag from corner to corner), and Undo (Edit > Undo or Ctrl+Z).
+- Notification centre: the bell on the taskbar turns orange when something pops up, and keeps a list of everything since you signed in.
+- Ember Store: apps that aren't Official or Verified say so on their page, as they may not work properly in Phoenix OS.
+- Phoenix OS takes about a third less space: it's installed without the programmers' notes in the code. Repair once to slim an existing install.
+- New: Settings > Storage shows what's using the disk, with a button to empty the Recycle Bin. You get a warning when the disk is nearly full.
+- Minesweeper, Solitaire and Paint have moved to the Ember Store, so they only take up space if you want them.
+- Ember Store: app pages show how much space an app takes, and an install that won't fit says so first.
+
 ## 0.4.4
 - Ember Store badges: Official for apps made by Phoenix Software, Verified for other people's apps that Phoenix Software has checked.
 
@@ -11,71 +21,4 @@
 - New games: Minesweeper and Solitaire (Start > Games), made for touch: no right-click or dragging needed.
 - New: Sticky Notes (Start > Programs). Just the note: + for another, x to close, drag the top to move it, drag the bottom-right corner to resize it. They save as you type, come back every time you sign in, and an empty note deletes itself when closed.
 - Files notices new, changed and deleted files in the folder you've got open, so something you've just saved shows up without leaving the folder.
-
-## 0.4.2
-- Announcements: now and then Phoenix Software may post a message (like Merry Christmas). It pops up once for each person, and OK puts it away.
-
-## 0.4.1
-- Tapping a desktop icon puts a highlight box around it, and Start menu items light up when you tap them, like Windows.
-
-## 0.4.0
-- Monitors: Settings > Display. Mirror shows this screen on a monitor (tap it like a touchscreen), Extend makes it a second desktop (send windows over with the arrow on their title bar, or drag them off the side), One app shows an app full screen.
-- This Computer: Files now opens on your folders and drives. Floppies show by name with Eject and Rename, music discs can be played, and a popup offers to open a disk when you put one in.
-- Recovery mode now needs an administrator to sign in first.
-- Floppy disks can't take over the computer when it starts any more.
-- After 5 wrong passwords an account has to wait before trying again (30 seconds, then longer).
-- Programs have to ask before shutting down or restarting the computer.
-
-## 0.3.6
-- Fixed: just after updating, the "Update available" box could offer the version you'd just replaced (GitHub was still serving an old copy of the file list). Updates are now double-checked before they're offered.
-
-## 0.3.5
-- Settings > Updates keeps "Checked 2m ago" up to date while it's open.
-
-## 0.3.4
-- What's new now shows only what's changed since you last saw it, version by version. Open it from Settings > Updates to see the whole history.
-
-## 0.3.3
-- Fixed: the automatic update check looked at the wrong branch on development builds, so the "Update available" box never turned up. It does now.
-
-## 0.3.2
-- Faster updates: only the files that changed are downloaded (from the next update on), and each one is checked before anything is written.
-- Repair: Settings > Updates > Repair (or update repair in the Shell) downloads every Phoenix OS file again. For when something's broken or system files were edited.
-- Recovery mode has a repair command too: it runs the installer again and keeps your accounts and files.
-- Editor warns you when you open a system file, since editing them can break Phoenix OS and updates may undo your changes.
-
-## 0.3.1
-- Updates are now checked every 2 minutes (and 5 seconds after an administrator signs in), so the "Update available" box turns up soon after a new version comes out.
-- Settings > Updates shows when the last check ran and how it went. Problems go in the event log (/etc/events.log).
-
-## 0.3.0
-- Administrator sign-off: standard users can now install apps, add programs and unlock Settings by getting an administrator to type their password. In the Shell, type elevate.
-- Phoenix Security: if a program tries to change the files that start the computer (startup.lua, /system, /lib, /apps), you're asked to Allow or Block it first. Phoenix's own updates don't ask.
-- New built-in apps: Calculator and Paint, in Start > Programs. Paint starts on white; Picture > Background colour changes it.
-- Accounts without a password: leave it blank and the account signs in with a tap.
-- Administrators can reset someone's password (Settings > Users, pick them, Password): they choose a new one the next time they sign in.
-- Settings > About (it was System, now the last tab): the Phoenix logo, version, this computer's details and the licence. Type about in the Shell to jump there.
-- The Phoenix Software licence: shown when you install, and any time in Settings > About > Licence. Ember Store apps can have their own.
-
-## 0.2.3
-- Icons for programs that don't have one: a letter tile by default, or pick one of 12 built-in icons when you add a program.
-- Right-click an installed program and choose Change icon to swap it any time.
-
-## 0.2.2
-- Tidier desktop: just Files, Ember Store, the Recycle Bin and anything you install.
-- Drag desktop icons wherever you like. Drop one on another to swap them.
-- Right-click any program in the Start menu to add it to the desktop (or remove it).
-
-## 0.2.1
-- New sign-in screen: tap your account's tile and type your password. Settings > Users can switch to a username box instead.
-- Guest account: switch it on in Settings > Users. No password, and everything is wiped when the guest signs out.
-- This window: after each update, you'll see what's new once.
-
-## 0.2.0
-- Volume: tap the sound icon by the clock for a slider and mute. It works for every program's sound.
-- Ember Store: browse, install and update apps. Phoenix Music is the first one.
-- Wallpapers: eight built in, the Phoenix OS logo by default. Settings > Personalise.
-- Big screen mode for screens bigger than a standard computer.
-- Pin programs to the taskbar: right-click them in the Start menu or on the desktop.
-- Add Program installs anything from Pastebin or a link.
-- Updates now turn up while you're signed in, not just when you sign in.
+- Older versions: see phoenixsoftwaremx.github.io/phoenix/whatsnew.html

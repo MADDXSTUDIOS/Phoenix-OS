@@ -221,6 +221,18 @@ function I.installApp(app, progress)
         got[name] = body
     end
     if not load(got["main.lua"], "=" .. app.name, "t", {}) then return nil, "The download isn't a working Lua program" end
+    -- room for it? (files it replaces give their space back)
+    local need, freed = 0, 0
+    for _, name in ipairs(names) do
+        need = need + #got[name]
+        local old = "/opt/" .. app.id .. "/" .. name
+        if fs.exists(old) then freed = freed + fs.getSize(old) end
+    end
+    local free = fs.getFreeSpace("/") + freed
+    if need > free - 2048 then
+        return nil, ("Not enough space: %s needs %d KB, and there's only %d KB free. Settings > Storage shows what's using it.")
+            :format(app.name, math.ceil(need / 1024), math.floor(free / 1024))
+    end
     local version = I.latest(app) or "?"
     local dir = "/opt/" .. app.id
     -- keep the user's own files in the app's folder (anything the store didn't put there)
@@ -240,6 +252,8 @@ function I.installApp(app, progress)
         name = app.name, store = app.id, version = version, author = app.author,
         icon = app.icon, iconBig = app.iconBig, w = app.w or 46, h = app.h or 15,
         maximised = app.maximised, minW = app.minW, minH = app.minH,
+        group = type(app.group) == "string" and app.group or nil,
+        short = type(app.short) == "string" and app.short or nil,
     }
     local f = fs.open(dir .. "/app.cfg", "w")
     f.write(textutils.serialize(cfg))

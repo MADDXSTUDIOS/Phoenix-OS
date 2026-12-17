@@ -1301,6 +1301,11 @@ function K.startSession(user)
     -- announcements from Phoenix Software, for everyone signed in
     K.after(8, K.checkAnnouncement)
     K.scheduleAnnouncements(K.session)
+    do
+        local s = K.session
+        K.after(10, function() if K.session == s then K.checkSpace(s) end end)
+        K.scheduleSpaceChecks(s)
+    end
     -- What's new: shown once per user after an update (not to guests or brand-new accounts)
     local id = whatsNewId()
     local seen = K.getSetting("whatsnew.seen")
@@ -1405,6 +1410,31 @@ function K.checkAnnouncement()
             sys.wm.alert(a.title, a.text, 12)
         end,
     })
+end
+
+-- Low disk space: a warning (once, until there's room again) when less than a tenth
+-- of the disk is free, checked shortly after signing in and then every minute.
+function K.checkSpace(s)
+    local free = orig.fs.getFreeSpace("/")
+    local cap = orig.fs.getCapacity and orig.fs.getCapacity("/") or 1000000
+    local low = free < cap * 0.1
+    if low and not s.warnedSpace then
+        s.warnedSpace = true
+        sys.wm.notify({
+            title = "Running out of space",
+            text = ("Only %d KB left on this computer. Saving files and installing apps may start to fail."):format(math.floor(free / 1024)),
+            buttons = { { "Storage", function() K.launchApp("settings", { "storage", n = 1 }) end }, { "Later" } },
+        })
+    elseif not low then
+        s.warnedSpace = nil
+    end
+end
+function K.scheduleSpaceChecks(s)
+    K.after(60, function()
+        if K.session ~= s then return end
+        K.checkSpace(s)
+        K.scheduleSpaceChecks(s)
+    end)
 end
 
 function K.scheduleAnnouncements(s)
@@ -1512,6 +1542,7 @@ function K.endSession()
     sys.desktop.stop()
     sys.wm.toast = nil
     K.session = nil
+    sys.wm.log, sys.wm.unread = {}, 0
     if wasGuest then K.wipeGuest() end
 end
 
