@@ -206,6 +206,7 @@ local function describe(name)
     local out = {}
     local function add(l) out[#out + 1] = l end
     local kind = peripheral.getType(name)
+    if phoenix.devices.nickname(name) then add(phoenix.devices.nickname(name) .. " (" .. name .. ")") end
     local function has(ty) return peripheral.hasType and peripheral.hasType(name, ty) end
     local function call(m, ...)
         local ok, a, b = pcall(peripheral.call, name, m, ...)
@@ -287,7 +288,8 @@ build[5] = function(x, w, h)
     local items = {}
     for _, n in ipairs(names) do
         local kind = peripheral.getType(n)
-        items[#items + 1] = { text = " " .. n .. (" "):rep(math.max(1, 8 - #n)) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
+        local shown = phoenix.devices.name(n)
+        items[#items + 1] = { text = " " .. shown .. (" "):rep(math.max(1, 10 - #shown)) .. (kind or "(empty)"), fg = kind and colors.black or colors.gray }
     end
     devicesSel = math.min(devicesSel or 1, #names)
     local lh = math.min(#names, 4)
@@ -295,7 +297,7 @@ build[5] = function(x, w, h)
         onSelect = function(_, i) devicesSel = i end }))
     -- details of the one picked, worked out each time the page is drawn (so they're live)
     local top = 4 + lh + 1
-    local bottom = testing and h - 3 or h - 1
+    local bottom = testing and h - 3 or h - 2 -- (the Rename or Unlock button goes underneath)
     form:add({
         x = x, y = top, w = w, h = bottom - top + 1, hit = function() return false end,
         draw = function(_, tt)
@@ -309,11 +311,22 @@ build[5] = function(x, w, h)
             end
         end,
     })
-    if not testing then return end
+    -- give the picked device a name of its own
     if not admin then
         unlockButton(x, h - 1)
         return
     end
+    form:add(ui.button({ x = x, y = testing and h - 2 or h - 1, text = "Rename", onClick = function()
+        local name = names[devicesSel]
+        if not name or not peripheral.isPresent(name) then return end
+        local new = ui.prompt(t, "Rename " .. name, "Name (empty for " .. name .. "):", phoenix.devices.nickname(name) or "")
+        if new then
+            local ok, err = phoenix.devices.rename(name, new)
+            if not ok then ui.message(t, "Settings", err) end
+            rebuild()
+        end
+    end }))
+    if not testing then return end
     -- CraftOS-PC: pretend devices, on the side picked (or the first free one)
     local function add(kind)
         local side = names[devicesSel]
@@ -397,7 +410,8 @@ build[6] = function(x, w, h)
     end
     local items = {}
     for _, m in ipairs(mons) do
-        local name = m.side .. (" "):rep(math.max(1, 8 - #m.side)) .. (m.colour and MODE_NAME[m.mode] or "Not colour")
+        local shown = phoenix.devices.name(m.side)
+        local name = shown .. (" "):rep(math.max(1, 10 - #shown)) .. (m.colour and MODE_NAME[m.mode] or "Not colour")
         if m.mode == "extend" then name = name .. " (" .. m.pos .. ")" end
         items[#items + 1] = { text = " " .. name, fg = m.colour and colors.black or colors.gray }
     end

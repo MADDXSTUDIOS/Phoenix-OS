@@ -196,6 +196,7 @@ local function patchFs()
             path = mine(path, true)
             if not can(K.current, path, true) then error(denied(path), 2) end
             if not guardWrite(K.current, path) then error(blocked(path), 2) end
+            K.fsChanged = true
             return o[n](path, ...)
         end
     end
@@ -240,6 +241,7 @@ local function patchFs()
                 return nil, denied(path)
             end
             if not plain and not guardWrite(p, path) then return nil, blocked(path) end
+            if not plain then K.fsChanged = true end
         end
         return o.open(path, mode)
     end
@@ -250,6 +252,7 @@ local function patchFs()
         if not can(p, to, true) then error(denied(to), 2) end
         if not guardWrite(p, from) then error(blocked(from), 2) end
         if not guardWrite(p, to) then error(blocked(to), 2) end
+        K.fsChanged = true
         return o.move(from, to)
     end
     realfs.copy = function(from, to)
@@ -258,6 +261,7 @@ local function patchFs()
         if not can(p, from, false) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
         if not guardWrite(p, to) then error(blocked(to), 2) end
+        K.fsChanged = true
         return o.copy(from, to)
     end
     if o.find then
@@ -899,7 +903,8 @@ function K.installUpdate(p, info, progress)
     return r1, r2
 end
 
-K.busy, K.procCpu = 0, 0 -- milliseconds the computer has spent working, and how much of it in programs
+K.busy, K.procCpu = 0, 0
+K.fsWatchers = {} -- processes told ("phoenix_fs") when files change -- milliseconds the computer has spent working, and how much of it in programs
 
 function K.list()
     local out = {}
@@ -1258,6 +1263,7 @@ local function shareFile(msg)
         h.close()
         return true
     end)
+    K.fsChanged = true
     inc.done = inc.done or {}
     inc.done[i] = true
     inc.got = inc.got + 1
@@ -1307,6 +1313,8 @@ function K.shareMessage(msg, distance)
         shareTell(o.pid, "done", msg.xfer, msg.ok == true, msg.why and tostring(msg.why))
     end
 end
+
+local DEVNAMES = "/etc/devices.cfg" -- device names (see K.deviceNames)
 
 function K.makeApi(p)
     local A = { version = sys.version, edition = sys.edition, dev = sys.dev == true }
@@ -1405,6 +1413,28 @@ function K.makeApi(p)
             if mode ~= "off" and mode ~= "mirror" and mode ~= "extend" then return false, "Bad mode" end
             K.setDisplay(side, { mode = mode, pos = c.pos == "left" and "left" or "right" })
             K.log("INFO", p.user .. " set the " .. side .. " monitor to " .. mode)
+            return true
+        end,
+    }
+    -- Device names: what Phoenix calls a peripheral. name(n) is what to show (the
+    -- given name, or the real one); rename needs an administrator.
+    A.devices = {
+        name = function(n) return type(n) == "string" and (K.deviceName(n) or n) or n end,
+        nickname = function(n) return K.deviceName(n) end,
+        rename = function(n, new)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            if type(n) ~= "string" then return false, "Bad device" end
+            if new ~= nil and type(new) ~= "string" then return false, "Bad name" end
+            new = new and new:gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 24) or ""
+            local all = K.deviceNames()
+            all[n] = new ~= "" and new or nil
+            privileged(function()
+                local f = orig.fs.open(DEVNAMES, "w")
+                f.write(textutils.serialize(all))
+                f.close()
+            end)
+            K.log("INFO", p.user .. (new ~= "" and (" named " .. n .. " \"" .. new .. "\"") or (" cleared the name of " .. n)))
+            sys.desktop.refresh()
             return true
         end,
     }
@@ -1557,6 +1587,10 @@ function K.makeApi(p)
             return text, v
         end)
     end
+
+    -- Get a "phoenix_fs" event whenever a file or folder changes (Files uses this to
+    -- keep every open window up to date).
+    function A.watchFiles() K.fsWatchers[p.pid] = true end
 
     function A.rescanApps()
         K.scanApps()
@@ -1742,6 +1776,23 @@ function K.mediaControl(action)
     if K.media and K.procs[K.media.pid] then orig.os.queueEvent("phoenix_media", action) end
 end
 
+------------------------------------------------------------------ device names
+-- Names people give their devices ("Office printer" for printer_3), kept in
+-- /etc/devices.cfg. Only what Phoenix shows changes; programs still use the real name.
+function K.deviceNames()
+    return privileged(function()
+        if not orig.fs.exists(DEVNAMES) then return {} end
+        local f = orig.fs.open(DEVNAMES, "r")
+        local t = textutils.unserialize(f.readAll() or "")
+        f.close()
+        return type(t) == "table" and t or {}
+    end)
+end
+function K.deviceName(name)
+    local n = K.deviceNames()[name]
+    return type(n) == "string" and n ~= "" and n or nil
+end
+
 function K.printers()
     local out = {}
     local rp = realG.peripheral
@@ -1751,7 +1802,7 @@ function K.printers()
             pcall(function() paper = rp.call(name, "getPaperLevel") or 0 end)
             pcall(function() ink = rp.call(name, "getInkLevel") or 0 end)
             out[#out + 1] = { name = name, paper = paper, ink = ink,
-                label = (name:match("^printer_(%d+)$") and ("Printer " .. name:match("%d+"))) or ("Printer (" .. name .. ")") }
+                label = K.deviceName(name) or (name:match("^printer_(%d+)$") and ("Printer " .. name:match("%d+"))) or ("Printer (" .. name .. ")") }
         end
     end
     table.sort(out, function(a, b) return a.name < b.name end)
@@ -2362,6 +2413,14 @@ function K.main()
         local t0 = epoch("utc")
         dispatch(ev)
         while K.pending do doPending() end
+        -- something was written, moved or deleted: tell the programs that asked (Files)
+        if K.fsChanged then
+            K.fsChanged = false
+            for pid in pairs(K.fsWatchers) do
+                local p = K.procs[pid]
+                if p then K.resume(p, "phoenix_fs") else K.fsWatchers[pid] = nil end
+            end
+        end
         sys.wm.flush()
         K.busy = K.busy + (epoch("utc") - t0) -- for Task Manager: Phoenix's own share is busy minus programs
     end

@@ -19,6 +19,8 @@
 - Settings > Security (administrators): switch off F8 recovery at start-up. Settings > About has Report a problem.
 - Monitors: a mirrored screen's border is now your desktop's colour instead of black, and Settings > Display says which monitor size fits best. One app mode is gone (Phoenix Music runs on monitors itself). Right-click a program on the taskbar to bring a window back from a monitor.
 - New licences: one for Phoenix OS, and a separate one for Phoenix Software's Store apps.
+- Files: drag a file or folder onto a folder (or a place down the side) to move it there, or onto the Recycle Bin to delete it. Every open Files window now updates the moment something changes, and floppy disks show down the side.
+- Settings > Devices: give a device a name of its own ("Office printer" instead of printer_3). Devices on a wired modem network (monitors, printers, drives, speakers) work like ones next to the computer, and File Share works over cables too.
 - Calculator and Sticky Notes have moved to the Ember Store (free, Official). Your notes are kept: install Sticky Notes again and they come back.
 
 ## 0.4.5

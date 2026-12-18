@@ -110,11 +110,11 @@ local function load()
                     local mount = "/" .. disk.getMountPath(side)
                     local label = disk.getLabel(side) or "Floppy disk"
                     add({ go = mount, side = side, floppy = true, label = label },
-                        right(label .. " (" .. side .. ")", human(fs.getFreeSpace(mount) or 0) .. " free"), ICON_DRIVE)
+                        right(label .. " (" .. phoenix.devices.name(side) .. ")", human(fs.getFreeSpace(mount) or 0) .. " free"), ICON_DRIVE)
                 elseif disk.hasAudio(side) then
-                    add({ side = side, audio = true }, right((disk.getAudioTitle(side) or "Music disc") .. " (" .. side .. ")", "Music disc"), { "\14", colors.purple })
+                    add({ side = side, audio = true }, right((disk.getAudioTitle(side) or "Music disc") .. " (" .. phoenix.devices.name(side) .. ")", "Music disc"), { "\14", colors.purple })
                 else
-                    add({ side = side, empty = true }, "Empty drive (" .. side .. ")", ICON_DRIVE, colors.gray)
+                    add({ side = side, empty = true }, "Empty drive (" .. phoenix.devices.name(side) .. ")", ICON_DRIVE, colors.gray)
                 end
             end
         end
@@ -156,6 +156,8 @@ local function selected() return entries[list.sel] end
 local function pathOf(e) return "/" .. fs.combine(dir, e.name) end
 
 local layout
+local dragPlaces, dragNav -- the places pane, for dropping things on
+local press, dragging -- a file or folder being dragged to another folder
 
 -- Show a folder, This Computer (PC) or the Recycle Bin ("::bin"). Each has its own
 -- command bar, so switching between them lays the window out again. Back and Forward
@@ -526,6 +528,17 @@ local function places()
         local p = out[i][2]
         if p ~= PC and p ~= "::bin" and not fs.isDir(p) then table.remove(out, i) end
     end
+    -- floppy disks in any drive (on a side or the network), after Computer
+    local at = #out
+    for _, side in ipairs(peripheral.getNames()) do
+        if peripheral.getType(side) == "drive" and disk.hasData(side) then
+            local mount = disk.getMountPath(side)
+            if mount then
+                table.insert(out, at, { disk.getLabel(side) or "Floppy disk", "/" .. mount, drive = true })
+                at = at + 1
+            end
+        end
+    end
     return out
 end
 
@@ -646,13 +659,17 @@ layout = function()
         local list = places()
         local items, sel = {}, 0
         for i, p in ipairs(list) do
-            local icon = p[2] == PC and ICON_DRIVE or (p[2] == "::bin" and { "\127", colors.gray } or ICON_DIR)
+            local icon = (p[2] == PC or p.drive) and ICON_DRIVE or (p[2] == "::bin" and { "\127", colors.gray } or ICON_DIR)
             items[i] = { text = " " .. p[1], icon = icon[1], iconFg = icon[2] }
             if p[2] == here() then sel = i end
         end
+        dragPlaces = list
         local navList = form:add(ui.list({ x = 1, y = 3, w = navW - 1, h = h - 3, items = items, sel = sel,
             onSelect = function(_, i) go(list[i][2]) end }))
         navList.focusable = false
+        dragNav = navList
+    else
+        dragNav = nil
     end
     list = form:add(ui.list({
         x = lx, y = 4, w = w - lx + 1, h = math.max(1, h - 4),
@@ -661,6 +678,15 @@ layout = function()
     }))
     status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray, bg = colors.lightGray }))
     form:setFocus(list)
+    -- pressing on a file or folder: it might be the start of dragging it somewhere
+    local click = list.click
+    list.click = function(self, button, x, y)
+        click(self, button, x, y)
+        local i = self.top + (y - self.y)
+        local e = entries[i]
+        press = (button == 1 and not pcMode() and not binMode and e and not e.header and not e.go) and { idx = i, x = x, y = y } or nil
+        dragging = false
+    end
     load()
 end
 
@@ -668,11 +694,19 @@ form.onResize = layout
 -- disks going in and out: keep This Computer up to date
 -- What's in the open folder, so changes made elsewhere (a file saved from Editor,
 -- say) show up by themselves.
-local watch = os.startTimer(2)
+-- Phoenix also says straight away when anything changes ("phoenix_fs"), so a file
+-- cut from one window disappears from it as it lands in another.
+local watch, watchAt = os.startTimer(2), os.clock()
+phoenix.watchFiles()
 form.onEvent = function(ev, id)
-    if pcMode() and (ev == "disk" or ev == "disk_eject" or ev == "peripheral" or ev == "peripheral_detach") then load() end
-    if ev == "timer" and id == watch then
-        watch = os.startTimer(2)
+    if ev == "disk" or ev == "disk_eject" or ev == "peripheral" or ev == "peripheral_detach" then
+        -- the disk being looked at was taken out: back to This Computer
+        if not binMode and dir ~= PC and not fs.isDir(dir) then dir = PC end
+        if dragNav then layout() elseif pcMode() then load() end -- (the side panel lists disks too)
+    end
+    if (ev == "timer" and id == watch) or ev == "phoenix_fs" then
+        -- a pop-up box can swallow the timer: start it again if it's gone quiet
+        if ev == "timer" or os.clock() - watchAt > 3 then watch, watchAt = os.startTimer(2), os.clock() end
         local now = snapshot()
         if now and seen and now ~= seen then
             -- same folder, different contents: list it again, keeping the selection if possible
@@ -684,6 +718,67 @@ form.onEvent = function(ev, id)
         end
     end
 end
+------------------------------------------------------------------ drag and drop
+-- Drag a file or folder onto a folder in the list, or a place down the side, to move
+-- it there (to another drive: copied, like Windows). The Recycle Bin deletes it.
+local function dropTarget(x, y)
+    local e0 = press and entries[press.idx]
+    if not e0 then return nil end
+    if x >= list.x and x < list.x + list.w and y >= list.y and y < list.y + list.h then
+        local i = list.top + (y - list.y)
+        local e = entries[i]
+        if e and e.dir and i ~= press.idx then return "/" .. fs.combine(dir, e.name), e.name end
+        return nil
+    end
+    if dragNav and x >= dragNav.x and x < dragNav.x + dragNav.w and y >= dragNav.y and y < dragNav.y + dragNav.h then
+        local place = dragPlaces[dragNav.top + (y - dragNav.y)]
+        if not place or place[2] == PC then return nil end
+        if place[2] == "::bin" then return "::bin", "the Recycle Bin" end
+        local from = pathOf(e0)
+        local to = "/" .. fs.combine(place[2], "")
+        if to == "/" .. fs.combine(dir, "") or to == from or to:sub(1, #from + 1) == from .. "/" then return nil end
+        return to, place[1]
+    end
+end
+
+local function drop(target, idx)
+    local e = entries[idx]
+    if not e then return end
+    if target == "::bin" then
+        list.sel = idx
+        delete()
+        return
+    end
+    local from = pathOf(e)
+    local to = fs.combine(target, e.name)
+    if fs.exists(to) then ui.message(t, "Files", e.name .. " is already there.") return end
+    local copy = fs.getDrive(from) ~= fs.getDrive(target)
+    local ok = try(copy and fs.copy or fs.move, from, to)
+    load()
+    if ok then status.text = e.name .. (copy and " copied to " or " moved to ") .. fs.getName(target) .. "." end
+end
+
+local onEvent = form.onEvent
+form.onEvent = function(ev, a, x, y)
+    if ev == "mouse_drag" and press then
+        if not dragging and (y ~= press.y or math.abs(x - press.x) >= 2) then dragging = true end
+        if dragging then
+            local e = entries[press.idx]
+            local target, name = dropTarget(x, y)
+            status.text = target and ((target ~= "::bin" and fs.getDrive(pathOf(e)) ~= fs.getDrive(target) and "Copy " or "Move ") .. e.name .. " to " .. name)
+                or ("Moving " .. e.name .. ": drop it on a folder")
+        end
+        return
+    elseif ev == "mouse_up" and press then
+        local target = dragging and dropTarget(x, y)
+        local was, idx = dragging, press.idx
+        press, dragging = nil, false
+        if target then drop(target, idx) elseif was then load() end
+        return
+    end
+    return onEvent(ev, a, x, y)
+end
+
 form.onKey = function(k)
     if k == keys.backspace then goBack() return true end
     if k == keys.delete then if binMode then purge() else delete() end return true end
