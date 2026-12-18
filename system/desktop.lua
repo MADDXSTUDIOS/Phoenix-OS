@@ -335,6 +335,12 @@ local function scanTray()
         { id = "net", char = "\29", on = #modems > 0, modems = modems },
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
+    -- something's printing (or waiting to): orange if it's stuck, e.g. out of paper
+    local queue = sys.kernel.printQueue or {}
+    if #queue > 0 then
+        local stuck = queue[1].status and not queue[1].status:match("^Printing") and queue[1].status ~= "Waiting"
+        table.insert(D.tray, 2, { id = "print", char = "\20", on = true, stuck = stuck })
+    end
 end
 
 function D.refreshTray()
@@ -448,69 +454,64 @@ function D.taskbar(rowsN)
     plain(startText, hexOf(open and theme.start or theme.startText):rep(#startText),
         hexOf(open and theme.startText or theme.start):rep(#startText))
 
-    -- pinned programs
-    for _, id in ipairs(pins()) do
-        local app = K.apps[id]
-        local running = isRunning(id)
-        local x1 = width + 1
-        if isBig then
-            -- the program's icon in the lower two rows; a blue line under it while it's running
-            local icon = appIcon(app, false)
-            local under = running and hexOf(theme.select) or bar
-            add(6, function(r)
-                if r == 1 then return (" "):rep(6), text:rep(6), bar:rep(6) end
-                local part = icon[r - 1]
-                -- on the bottom row the running line shows through the icon's see-through edge
-                local fill = r == 3 and under or bar
-                local f, b = iconColours(part[2], bar, fill), iconColours(part[3], bar, fill)
-                return " " .. part[1] .. " ", text .. f .. text, bar .. b .. bar
-            end)
-            barMap[#barMap + 1] = { x1 = x1, x2 = width, pin = id }
-        else
-            -- one letter on the program's colour
-            local tile = (app.icon and app.icon[1][3]:sub(1, 1)) or hexOf(theme.select)
-            if tile == "_" then tile = hexOf(theme.select) end
-            tile = iconColours(tile, bar)
-            local letter = app.name:sub(1, 1):upper()
-            local fg = lightColours[2 ^ tonumber(tile, 16)] and "f" or "0"
-            plain(" " .. letter .. (running and "\7" or " "), text .. fg .. text, bar .. tile .. bar)
-            barMap[#barMap + 1] = { x1 = x1, x2 = width, pin = id }
+    -- Programs, Windows-style: one button per program with its icon (a letter on the
+    -- program's colour on a one-row taskbar). Pinned ones stay put; anything open gets
+    -- a mark under it, brighter for the window you're in. Several windows of the same
+    -- program share one button: tapping it lists them.
+    local groups, byKey = {}, {}
+    local function group(key, app)
+        if not byKey[key] then
+            byKey[key] = { key = key, app = app, wins = {} }
+            groups[#groups + 1] = byKey[key]
         end
+        return byKey[key]
     end
-    if #pins() > 0 then plain(" ", text, bar) end
-
-    -- open windows
+    for _, id in ipairs(pins()) do group("app:" .. id, id).pinned = true end
     local wins = {}
     for _, win in ipairs(WM.stack) do
         if not win.noTaskbar then wins[#wins + 1] = win end
     end
     table.sort(wins, function(a, c) return a.id < c.id end)
+    for _, win in ipairs(wins) do
+        local id = win.proc and win.proc.app
+        local g = (id and K.apps[id]) and group("app:" .. id, id) or group("win:" .. win.id, nil)
+        g.wins[#g.wins + 1] = win
+        if win == WM.active and win.state ~= "min" then g.active = true end
+    end
     local clock = " " .. D.clock .. " "
     local trayW = 2 * #D.tray
-    local room = W - width - #clock - trayW
-    local n = #wins
-    if n > 0 and room >= 4 then
-        local bw = math.min(isBig and 20 or 13, math.floor(room / n))
-        if bw < 4 then bw = 4; n = math.floor(room / bw) end
-        for i = 1, n do
-            local win = wins[i]
-            local active = win == WM.active and win.state ~= "min"
-            local label = " " .. win.title
-            if #label > bw - 1 then
-                -- squashed: an app with a short name uses that rather than being chopped ("Store")
-                local app = win.proc and K.apps[win.proc.app or ""]
-                if app and type(app.short) == "string" and win.title == app.name then label = " " .. app.short end
-                label = label:sub(1, bw - 1)
-            end
-            label = label .. (" "):rep(bw - 1 - #label)
-            barMap[#barMap + 1] = { x1 = width + 1, x2 = width + bw, win = win }
-            if active then
-                plain(label .. " ", ("f"):rep(bw), hexOf(colors.lightGray):rep(bw))
-            else
-                plain(label .. "\149", hexOf(win.state == "min" and colors.lightGray or theme.taskbarText):rep(bw - 1) .. bar,
-                    bar:rep(bw - 1) .. hexOf(colors.lightGray))
-            end
+    local PLAIN = { { "\131\131\131\131", "8888", "7777" }, { "\143\143\143\143", "7777", "____" } }
+    for _, g in ipairs(groups) do
+        local app = g.app and K.apps[g.app]
+        local cell = isBig and 6 or 3
+        if W - width - #clock - trayW < cell then break end
+        local x1 = width + 1
+        local mark = g.active and hexOf(theme.select) or (#g.wins > 0 and hexOf(colors.lightGray) or bar)
+        if isBig then
+            local icon = app and appIcon(app, false) or PLAIN
+            add(6, function(r)
+                if r == 1 then
+                    -- several windows: a small count above the icon
+                    local n = #g.wins > 1 and tostring(math.min(#g.wins, 9)) or " "
+                    return "    " .. n .. " ", text:rep(6), bar:rep(6)
+                end
+                local part = icon[r - 1]
+                local fill = r == 3 and mark or bar
+                local f, b = iconColours(part[2], bar, fill), iconColours(part[3], bar, fill)
+                return " " .. part[1] .. " ", text .. f .. text, bar .. b .. bar
+            end)
+        else
+            -- one letter on the program's colour, a mark after it while it's open
+            local tile = (app and app.icon and app.icon[1][3]:sub(1, 1)) or hexOf(colors.gray)
+            if tile == "_" then tile = hexOf(theme.select) end
+            tile = iconColours(tile, bar)
+            local name = app and app.name or (g.wins[1] and g.wins[1].title) or "?"
+            local fg = lightColours[2 ^ tonumber(tile, 16)] and "f" or "0"
+            -- a dot while it's open, or how many windows when there's more than one
+            local dot = #g.wins > 1 and tostring(math.min(#g.wins, 9)) or (#g.wins == 1 and "\7" or " ")
+            plain(" " .. name:sub(1, 1):upper() .. dot, text .. fg .. (g.active and hexOf(theme.select) or text), bar .. tile .. bar)
         end
+        barMap[#barMap + 1] = { x1 = x1, x2 = width, group = g }
     end
     local gap = math.max(0, W - width - #clock - trayW)
     plain((" "):rep(gap), text:rep(gap), bar:rep(gap))
@@ -519,6 +520,7 @@ function D.taskbar(rowsN)
         local colour = item.on and theme.taskbarText or colors.lightGray
         if item.id == "notes" then colour = sys.wm.unread > 0 and colors.orange or colors.lightGray end
         if item.id == "sound" and K.getSetting("sound.muted", false) then colour = colors.red end
+        if item.id == "print" and item.stuck then colour = colors.orange end
         plain(" " .. item.char, text .. hexOf(colour), bar:rep(2))
     end
     D.clockX = width + 1
@@ -585,12 +587,13 @@ local function popupMenu(x, y, items)
 end
 
 -- Right-click menu for a program: open it, and pin it to (or unpin it from) the taskbar.
-local function appMenu(x, y, id)
+-- wins: its open windows, when it's from the taskbar (adds Close)
+local function appMenu(x, y, id, wins)
     local K = sys.kernel
     local pinned = isPinned(id)
     local app = K.apps[id]
     local items = {
-        { text = "Open", action = function() K.launchApp(id) end },
+        { text = (wins and #wins > 0) and "New window" or "Open", action = function() K.launchApp(id) end },
         { text = pinned and "Unpin from taskbar" or "Pin to taskbar", action = function() setPinned(id, not pinned) end },
     }
     if app and app.icon then
@@ -619,6 +622,11 @@ local function appMenu(x, y, id)
             })
         end }
     end
+    if wins and #wins > 0 then
+        items[#items + 1] = { text = #wins > 1 and "Close all windows" or "Close window", action = function()
+            for _, win in ipairs(wins) do if win.proc then K.kill(win.proc) end end
+        end }
+    end
     popupMenu(x, y, items)
 end
 
@@ -629,7 +637,9 @@ local function volumePanel(item, iconX)
     local WM, K = sys.wm, sys.kernel
     local W = WM.size()
     local D_ = WM.desk()
-    local w, h = 26, 6
+    -- something playing in Phoenix Music: the panel grows to show it, with controls
+    local media = K.media and K.procs[K.media.pid] and K.media
+    local w, h = 26, media and 10 or 6 -- 4 rows for what's playing, under the Volume heading
     local x = math.max(1, math.min(iconX - w + 4, W - w + 1))
     local white, black, grey = hexOf(theme.menu), hexOf(theme.menuText), hexOf(colors.lightGray)
     local barX, barW = 4, w - 11 -- the slider, between the - and + buttons
@@ -647,6 +657,31 @@ local function volumePanel(item, iconX)
     WM.popup = {
         x = x, y = D_ - h + 1, w = w, h = h, close = closeMenu,
         row = function(i)
+            -- something playing: it goes under the Volume heading, above the slider
+            local m = media and K.media
+            if media and i >= 2 then
+                if i <= 5 then
+                    if not m then return line("") end
+                    local function centred(text, fg)
+                        text = text:sub(1, w - 2)
+                        local left = math.floor((w - #text) / 2)
+                        return line((" "):rep(left) .. text, fg)
+                    end
+                    if i == 2 then
+                        -- a music note in a little box
+                        local left = math.floor((w - 3) / 2)
+                        return (" "):rep(left) .. " \14 " .. (" "):rep(w - left - 3),
+                            black:rep(left) .. "000" .. black:rep(w - left - 3),
+                            white:rep(left) .. hexOf(theme.start):rep(3) .. white:rep(w - left - 3)
+                    elseif i == 3 then
+                        return centred(m.title)
+                    elseif i == 4 then
+                        return centred(m.artist or "", grey)
+                    end
+                    return centred("\171      " .. (m.playing and "\149\149" or "\16 ") .. "      \187", hexOf(theme.start))
+                end
+                i = i - 4
+            end
             local muted = K.getSetting("sound.muted", false)
             if i == 1 then
                 local pct = muted and "Muted " or (level() .. "% ")
@@ -668,6 +703,16 @@ local function volumePanel(item, iconX)
             return line("")
         end,
         click = function(_, cx, cy)
+            if media and cy >= 2 then
+                if cy == 5 then
+                    -- previous, play/pause, next: the left, middle and right of the row
+                    K.mediaControl(cx <= math.floor(w / 3) and "prev" or (cx > w - math.floor(w / 3) and "next" or "toggle"))
+                    WM.dirty = true
+                    return
+                end
+                if cy < 5 then return end
+                cy = cy - 4
+            end
             if cy == 3 then
                 if cx <= barX - 1 then set(level() - 10)
                 elseif cx >= barX + barW then set(level() + 10)
@@ -830,15 +875,29 @@ function D.taskbarClick(button, x)
     end
     for _, m in ipairs(barMap) do
         if x >= m.x1 and x <= m.x2 then
-            if m.pin then
-                if button == 2 then
-                    appMenu(m.x1, select(1, WM.desk()), m.pin)
-                else
-                    K.launchApp(m.pin)
+            local g = m.group
+            if button == 2 then
+                -- above the taskbar, like Windows
+                if g.app then
+                    appMenu(m.x1, select(1, WM.desk()), g.app, g.wins)
+                elseif g.wins[1] then
+                    local win = g.wins[1]
+                    popupMenu(m.x1, select(1, WM.desk()), { { text = "Close window", action = function() K.kill(win.proc) end } })
                 end
-                return
+            elseif #g.wins == 0 then
+                K.launchApp(g.app)
+            elseif #g.wins == 1 then
+                local win = g.wins[1]
+                if win == WM.active and win.state ~= "min" then WM.minimise(win) else WM.focusWindow(win) end
+            else
+                -- several windows of one program: pick which
+                local items = {}
+                for _, win in ipairs(g.wins) do
+                    items[#items + 1] = { text = win.title, action = function() WM.focusWindow(win) end }
+                end
+                if g.app then items[#items + 1] = { text = "New window", action = function() K.launchApp(g.app) end } end
+                popupMenu(m.x1, select(1, WM.desk()) - #items + 1, items)
             end
-            if m.win == WM.active and m.win.state ~= "min" then WM.minimise(m.win) else WM.focusWindow(m.win) end
             return
         end
     end
@@ -846,6 +905,7 @@ function D.taskbarClick(button, x)
         if item.x and (x == item.x or x == item.x - 1) then
             if item.id == "sound" then volumePanel(item, item.x)
             elseif item.id == "notes" then notifications()
+            elseif item.id == "print" then sys.kernel.launchApp("printq")
             else trayDetails(item) end
             return
         end

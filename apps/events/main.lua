@@ -1,6 +1,6 @@
 -- Event Viewer: Phoenix's event log (/etc/events.log). Sign-ins and failed ones,
--- Allow / Block answers, administrator sign-offs, updates, errors. Administrators only:
--- standard users get the administrator box first.
+-- Allow / Block answers, administrator sign-offs, updates, errors. Save keeps a copy as
+-- a text file. Administrators only: standard users get the administrator box first.
 local ui = require("ui")
 local t = term.current()
 local form = ui.form(t)
@@ -55,6 +55,19 @@ local function layout()
     button("All", function() onlyWarnings = false layout() load() end, not onlyWarnings)
     button("Warnings", function() onlyWarnings = true layout() load() end, onlyWarnings)
     button("Refresh", function() load() end)
+    button("Save", function()
+        -- the whole log as it stands, as a text file, wherever you pick
+        local text = phoenix.events()
+        if not text then return end
+        local path = ui.fileDialog(t, { mode = "save", title = "Save event log", remember = "events",
+            name = "events-" .. os.date("%Y-%m-%d") .. ".txt" })
+        if not path then return end
+        local f, err = fs.open(path, "w")
+        if not f then ui.message(t, "Event Viewer", err or ("Couldn't save " .. path)) return end
+        f.write(text)
+        f.close()
+        status.text = "Saved to " .. path
+    end)
     button("Clear", function()
         if ui.message(t, "Event Viewer", "Delete every event in the log?", { "Clear", "Cancel" }) == 1 then
             phoenix.clearEvents()

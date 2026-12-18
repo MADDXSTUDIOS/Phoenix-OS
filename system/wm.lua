@@ -411,7 +411,16 @@ local function mouse(name, a, x, y)
                 -- it's a drag after all: the program doesn't get the rest of it
                 drag.pending, mouseTarget = nil, nil
             end
-            if drag.mode == "move" then
+            if drag.mode == "unmax" then
+                -- dragging a maximised window's title bar: back to its normal size,
+                -- under the pointer, and carry on moving it
+                if y == drag.sy and math.abs(x - drag.sx) < 2 then return end
+                WM.toggleMax(win)
+                win.x = clamp(x - math.floor(win.w / 2), 3 - win.w, W - 2)
+                win.y = clamp(y, 1, D)
+                drag = { win = win, mode = "move", ox = x - win.x, oy = 0 }
+                WM.dirty = true
+            elseif drag.mode == "move" then
                 win.x = clamp(x - drag.ox, 3 - win.w, W - 2)
                 win.y = clamp(y - drag.oy, 1, D)
                 -- pushed off the side an extended monitor is on: carry on over there
@@ -433,6 +442,8 @@ local function mouse(name, a, x, y)
         return
     elseif name == "mouse_up" then
         if drag and drag.pending and mouseTarget then toProc(mouseTarget, name, a, x, y) end
+        -- let go of a window at the very top of the screen: maximise it, like Windows
+        if drag and drag.mode == "move" and not drag.pending and y <= 1 and not isMax(drag.win) then WM.toggleMax(drag.win) end
         if drag then drag = nil
         elseif mouseTarget then toProc(mouseTarget, name, a, x, y)
         elseif deskMouse then sys.desktop.release(x, y) end
@@ -505,7 +516,10 @@ local function mouse(name, a, x, y)
             WM.toggleMax(win)
         else
             lastTitleClick = { win = win, at = now }
-            if not isMax(win) and a == 1 then drag = { win = win, mode = "move", ox = x - win.x, oy = y - win.y } end
+            if a == 1 then
+                if isMax(win) then drag = { win = win, mode = "unmax", sx = x, sy = y }
+                else drag = { win = win, mode = "move", ox = x - win.x, oy = y - win.y } end
+            end
         end
     elseif where == "resize" or where == "resize-w" or where == "resize-h" then
         drag = { win = win, mode = "resize", rw = where ~= "resize-h", rh = where ~= "resize-w" }

@@ -1,4 +1,17 @@
-# id = 0.4.5
+# id = 0.5.0
+## 0.5.0
+- Files has a new look, like Windows: back, forward and up, an address bar you can tap, a command bar, places down the side on bigger windows, and coloured icons for each kind of file. The Open and Save boxes match it.
+- Taskbar: programs show as icons (a letter on the program's colour on a normal screen). Pinned programs light up when they're open instead of getting a second button. Several windows of one program share one button: tap it to pick which. Right-click a program to close it.
+- Opening a Lua file runs it. Right-click it in Files for View code or Edit. Text Viewer shows Lua code in colour with line numbers, with Edit and Run buttons.
+- Printing: File > Print (Ctrl+P) in Editor and Text Viewer, Print page in Firebird, and 'print <file>' in Shell. Pick the printer and how many copies. If a printer runs out of paper or ink, the job waits and tells you, then finishes by itself once it's topped up. The printer icon by the clock shows what's printing.
+- Ember Store apps made for plain CraftOS work much better: each app gets its own private 'top of the drive'. It finds the files it came with there, and anything it saves (worlds, settings, even its own libraries) goes in your own folder, so standard users can save, everyone has their own saves, and app updates don't wipe them.
+- Wipe can now remove Phoenix OS completely and go back to plain CraftOS, as well as starting again from first-run setup.
+- Phoenix OS's own files (system, libraries, built-in apps, start-up) are now locked for administrators too, so nothing changes them by accident. The help pages on the website explain how to unlock them if you really need to.
+- The sound panel by the clock shows what's playing in Phoenix Music, with play/pause, next and previous (needs Phoenix Music 3.8.3).
+- New: Help (Start > Utilities) opens the Phoenix OS help pages in Firebird.
+- Event Viewer can save the log as a text file.
+- Tasks shows each program's name, not the song or website it's on. Ember Store cards have a little more room between the icon and the words.
+
 ## 0.4.5
 - Editor is a code editor too: Lua files get colours, line numbers, smarter indenting, and Code > Run (F5) to try what you've written.
 - Paint: new Line and Box tools (drag from corner to corner), and Undo (Edit > Undo or Ctrl+Z).
@@ -14,13 +27,4 @@
 ## 0.4.4
 - Ember Store badges: Official for apps made by Phoenix Software, Verified for other people's apps that Phoenix Software has checked.
 
-## 0.4.3
-- New Open and Save boxes: a little file manager instead of typing a path. Places down the side (Home, Documents, Desktop, Computer, floppies), folders and files with sizes, New folder, and it asks before replacing a file. Used by Paint, Editor, Text Viewer and Add Program.
-- Add Program can add a program that's already on the computer: tap Browse.
-- Sign-in tiles: the password box only appears once you tap your account.
-- Settings > Devices, for everyone: everything attached, with live details (what's on a floppy, a chest's contents, a battery's charge, a monitor's size).
-- New: Event Viewer (Utilities, for administrators): sign-ins, failed passwords, Allow / Block answers, updates.
-- New games: Minesweeper and Solitaire (Start > Games), made for touch: no right-click or dragging needed.
-- New: Sticky Notes (Start > Programs). Just the note: + for another, x to close, drag the top to move it, drag the bottom-right corner to resize it. They save as you type, come back every time you sign in, and an empty note deletes itself when closed.
-- Files notices new, changed and deleted files in the folder you've got open, so something you've just saved shows up without leaving the folder.
 - Older versions: see phoenixsoftwaremx.github.io/phoenix/whatsnew.html

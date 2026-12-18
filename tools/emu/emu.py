@@ -30,7 +30,7 @@ LOW_CHARS = {
 
 class Emu:
     def __init__(self, lua_dir, root, w=51, h=19, colour=True, computer_id=0, http_dir=None,
-                 http_prefix=None, http_map=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None):
+                 http_prefix=None, http_map=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None, printers=None):
         """lua_dir: CC:Tweaked's data/computercraft/lua folder (holds bios.lua and rom/)."""
         self.w, self.h = w, h
         self.lua_dir = os.path.abspath(lua_dir)
@@ -77,6 +77,8 @@ class Emu:
             cfg["monitors"] = L.table_from({k: L.table_from(list(v)) for k, v in monitors.items()})
         if drives:
             cfg["drives"] = L.table_from({k: True for k in drives})
+        if printers:
+            cfg["printers"] = L.table_from({k: L.table_from(v) for k, v in printers.items()})
         custom_map = http_map
         if http_dir:
             def http_map(url):
@@ -185,6 +187,16 @@ class Emu:
         return self._font
 
     # ---- pretend peripherals
+    def set_printer(self, side, paper=None, ink=None, take=False, settle=0.1):
+        """Refill a printer's paper or ink, or take the pages out of its tray."""
+        self.E.setPrinter(side, self.lua.table_from({"paper": paper, "ink": ink, "take": take}))
+        self.run(settle)
+
+    def printed(self, side):
+        """Every page a printer has printed: a list of (title, text)."""
+        pages = self.E.printed(side)
+        return [(pages[i]["title"], pages[i]["text"]) for i in range(1, len(pages) + 1)]
+
     def set_disk(self, side, label=None, mount=None, audio=None, settle=0.3):
         """Put a floppy (label, mount folder) or a music disc (audio title) in a drive; all None empties it."""
         info = None if (label is None and mount is None and audio is None) else \

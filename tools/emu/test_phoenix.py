@@ -83,6 +83,12 @@ GROUPED = {"Shell": "Utilities", "Settings": "Utilities", "Tasks": "Utilities", 
            "Text Viewer": "Programs"}
 
 
+def taskbutton(e, letter):
+    """Where a program's button is on a one-row taskbar (its first letter on its colour), or -1."""
+    row = e.screen()[e.h - 1]
+    return row.find(" " + letter, 9)
+
+
 def menu(e, item):
     """Open the Start menu and click an entry by its text (going through its sub-menu if it has one)."""
     e.click(3, e.h)
@@ -197,7 +203,7 @@ def main():
     check("Shut down" not in text(e), "clicking away closes the Start menu")
 
     e.double_click(5, 3, settle=0.5)
-    check("This Computer" in text(e) and "Home" in text(e) and "This computer" in text(e) and "free of" in text(e),
+    check("This Computer" in text(e) and "Home" in text(e) and "This computer" in text(e) and " free" in text(e),
           "double-clicking the Files icon opens This Computer: your folders and drives")
     shot(e, "05a_this_computer")
     p = e.find(" Home ")
@@ -249,10 +255,20 @@ def main():
     shot(e, "08_maximised")
     e.click(e.w - 4, 1)
     check(e.find(" Shell") == (x, y), "the title-bar button restores it")
+    # dragging the title bar to the top maximises; dragging a maximised one down restores it
+    e.drag(x + 4, y, x + 4, 1, settle=0.3)
+    check(e.find(" Shell") == (1, 1), "dragging a window to the top of the screen maximises it")
+    e.run(0.6)  # not a double-click
+    e.drag(10, 1, 20, 6, settle=0.3)
+    nx, ny = e.find(" Shell")
+    check(ny == 6 and nx > 1, "dragging a maximised window down puts it back to its normal size, under the pointer")
+    e.run(0.6)
+    e.drag(nx + 4, ny, x + 4, y, settle=0.3)
+    check(e.find(" Shell") == (x, y), "and it moves back as usual")
+    e.run(0.6)
 
     # taskbar: minimise and bring back
-    row = e.screen()[e.h - 1]
-    bx = row.find(" Shell") + 2
+    bx = taskbutton(e, "S") + 2
     e.click(bx, e.h)
     check(e.find("lua") is None or "Phoenix OS Shell" not in text(e), "clicking the active taskbar button minimises")
     e.click(bx, e.h)
@@ -269,7 +285,7 @@ def main():
 
     # close with the X
     e.click(x + 34, y, settle=0.3)  # resized to 36 wide, so the X is at +33..+35
-    check(" Shell" not in e.screen()[e.h - 1], "the close button closes the window")
+    check(taskbutton(e, "S") < 0, "the close button closes the window")
 
     # ---- settings: change desktop colour, it persists
     menu(e, "Settings")
@@ -400,7 +416,7 @@ def main():
     e.click(x + 2, y + 1)
     p = e.find(" Edit ")
     e.click(p[0] + 2, p[1], settle=0.5)
-    check("hello.txt - Editor" in text(e) and "Text Viewer" not in e.screen()[e.h - 1], "File > Edit opens it in the Editor and closes the viewer")
+    check("hello.txt - Editor" in text(e) and "Text Viewer" not in text(e), "File > Edit opens it in the Editor and closes the viewer")
     e.click(e.w - 1, 1, settle=0.3)
     # Files: New > Text file makes one and opens it in the editor
     p = e.find(" New ")
@@ -427,7 +443,7 @@ def main():
     p = e.find("boom.lua")
     check(p, "Files shows the new scripts")
     e.click(p[0], p[1])
-    p = e.find(" Run ")
+    p = e.find(" Open ")
     e.click(p[0] + 1, p[1], settle=0.5)
     check("stopped working" in text(e) and "kaboom" in text(e), "a crash shows an error window")
     shot(e, "14_crash")
@@ -436,7 +452,7 @@ def main():
     check("kaboom" in open(os.path.join(root, "etc", "events.log")).read(), "the crash is in the event log")
     p = e.find("hello.lua")
     e.click(p[0], p[1])
-    p = e.find(" Run ")
+    p = e.find(" Open ")
     e.click(p[0] + 1, p[1], settle=0.5)
     check("Hello, aaron" in text(e) and "Press any key to close" in text(e), "running a script opens it in its own window")
     e.key("space", settle=0.3)
@@ -588,7 +604,24 @@ def main():
     check("password isn't right" in text(e), "wrong password is refused")
     e.type("hunter2")
     e.key("enter", settle=0.5)
-    check(desktop(e) and "Sett" in e.screen()[e.h - 1], "unlocking returns to the desktop with windows intact")
+    check(desktop(e) and taskbutton(e, "S") > 0, "unlocking returns to the desktop with windows intact")
+    # two windows of the same program share one taskbar button, which lists them
+    menu(e, "Editor")
+    menu(e, "Editor")
+    bx = taskbutton(e, "E")
+    check(bx > 0 and e.screen()[e.h - 1][bx + 2] == "2", "two Editor windows share one button, showing 2")
+    e.click(bx + 2, e.h, settle=0.3)
+    check(text(e).count("Untitled - Editor") >= 2 and "New window" in text(e), "tapping it lists the windows to pick from")
+    shot(e, "15b_grouped")
+    p = e.find("New window")
+    e.click(p[0] + 1, p[1] - 1, settle=0.3)
+    check("New window" not in text(e), "picking one brings it up")
+    e.click(taskbutton(e, "E") + 2, e.h, button=2, settle=0.3)
+    check("Close all windows" in text(e) and "Pin to taskbar" in text(e), "right-clicking a program offers Close all windows")
+    shot(e, "15c_close_all")
+    p = e.find("Close all windows")
+    e.click(p[0] + 1, p[1], settle=0.5)
+    check(taskbutton(e, "E") < 0, "which closes both, and the button goes")
 
     # ---- sign out, sign in as the standard user
     menu(e, "Sign out")
@@ -1027,6 +1060,23 @@ def main():
                 'print(pcall(fs.delete, "/system/kernel.lua"))\n')
     before = open(os.path.join(blank, "startup.lua")).read()
     menu(e, "Shell")
+    # Phoenix OS's own files are locked, even for administrators
+    e.type("hijack")
+    e.key("enter", settle=0.5)
+    check("Phoenix OS files" in text(e) and "wants to change" not in text(e), "Phoenix OS files are locked, even for an administrator")
+    check(open(os.path.join(blank, "startup.lua")).read() == before and os.path.isfile(os.path.join(blank, "system", "kernel.lua")),
+          "nothing was changed or deleted")
+    shot(e, "24a_locked")
+    e.type("help"); e.key("enter", settle=0.3)
+    check("seal" not in text(e), "the unlock command isn't listed in help")
+    e.type("seal off"); e.key("enter", settle=0.3)
+    e.type("wrong"); e.key("enter", settle=0.3)
+    check("isn't admin's password" in text(e) and "Sealed." in (e.type("seal") or e.key("enter", settle=0.3) or text(e)),
+          "unlocking needs the administrator's password")
+    e.type("seal off"); e.key("enter", settle=0.3)
+    e.type("pw"); e.key("enter", settle=0.3)
+    check("Unsealed until restart" in text(e), "with it, they're open until restart")
+    e.type("clear"); e.key("enter", settle=0.3)
     e.type("hijack")
     e.key("enter", settle=0.5)
     check("Phoenix Security" in text(e) and "hijack.lua (in Shell)" in text(e) and "/startup.lua" in text(e),
@@ -1049,6 +1099,9 @@ def main():
     check("wrote it" in text(e) and "pwned" in open(os.path.join(blank, "startup.lua")).read(), "Allow lets it through")
     with open(os.path.join(blank, "startup.lua"), "w") as f:
         f.write(before)
+    e.type("seal on"); e.key("enter", settle=0.3)
+    e.type("hijack"); e.key("enter", settle=0.5)
+    check("wrote it" not in text(e).split("seal on")[-1] and open(os.path.join(blank, "startup.lua")).read() == before, "'seal on' locks them again")
 
     # ---- big screen mode (102x38, the Workstation's size), pins, Add Program
     paste = os.path.join(tmp, "pastebin")
@@ -1083,7 +1136,7 @@ def main():
     x = bar.find(">_")
     check(x > 0, "the pinned Shell shows on the taskbar")
     e.click(x + 1, e.h - 1, settle=0.8)
-    check("Shell" in e.screen()[-2][x + 4:], "clicking the pin opens Shell")
+    check("Phoenix OS Shell" in text(e), "clicking the pin opens Shell")
     # put Shell on the desktop from the Start menu, then drag it to another spot
     e.click(3, e.h - 1, settle=0.3)
     p = e.find("  Utilities")
@@ -1497,7 +1550,9 @@ def main():
     w.type("aaron"); w.key("enter"); w.type("wrong"); w.key("enter", settle=0.3)
     check("isn't an administrator" in text(w), "a wrong password is refused")
     w.type("aaron"); w.key("enter"); w.type("hunter2"); w.key("enter", settle=0.3)
-    check("Keep everyone's files" in text(w), "then it asks whether to keep everyone's files")
+    check("Start again" in text(w) and "Remove Phoenix OS" in text(w), "then it asks: start again, or remove Phoenix OS")
+    w.type("1"); w.key("enter", settle=0.3)
+    check("Keep everyone's files" in text(w), "then whether to keep everyone's files")
     w.type("y"); w.key("enter", settle=0.3)
     check("can't be undone" in text(w) and "Type WIPE" in text(w), "and wants WIPE typed out")
     shot(w, "40c_recovery_wipe_confirm")
@@ -1505,6 +1560,7 @@ def main():
     check("Nothing was wiped" in text(w) and os.path.exists(os.path.join(wdir, "etc", "users.db")), "anything but WIPE cancels")
     w.type("wipe"); w.key("enter", settle=0.5)
     w.type("aaron"); w.key("enter"); w.type("hunter2"); w.key("enter", settle=0.3)
+    w.type("1"); w.key("enter", settle=0.3)
     w.type("y"); w.key("enter", settle=0.3)
     w.type("WIPE"); w.key("enter", settle=0.5)
     w.run(4)
@@ -1512,6 +1568,7 @@ def main():
           "WIPE deletes the accounts, settings and Store apps")
     check(os.path.exists(os.path.join(wdir, "usr", "aaron", "documents", "keep.txt")), "and keeps everyone's files when asked to")
     check("dev" in open(os.path.join(wdir, "etc", "update.cfg")).read(), "the update branch is kept")
+    check(os.path.exists(os.path.join(wdir, "system", "boot.lua")), "Phoenix OS itself stays")
     check("Create the administrator account" in text(w), "and restarts into first-run setup")
     shot(w, "40d_after_wipe")
 
@@ -1520,6 +1577,7 @@ def main():
     check(desktop(w), "setup after a wipe works")
     menu(w, "Shell")
     w.type("wipe"); w.key("enter", settle=0.3)
+    w.type("1"); w.key("enter", settle=0.2)
     w.type("n"); w.key("enter", settle=0.2)
     check("files will be deleted as well" in text(w), "the Shell's wipe warns that files go too")
     w.type("WIPE"); w.key("enter", settle=0.2)
@@ -1527,6 +1585,7 @@ def main():
     check("isn't bob's password" in text(w) and "Nothing was wiped" in text(w), "it needs the administrator's password again")
     shot(w, "40e_shell_wipe_refused")
     w.type("wipe"); w.key("enter", settle=0.3)
+    w.type("1"); w.key("enter", settle=0.2)
     w.type("n"); w.key("enter", settle=0.2)
     w.type("WIPE"); w.key("enter", settle=0.2)
     w.type("pw"); w.key("enter", settle=1)
@@ -1534,6 +1593,22 @@ def main():
     check(not os.path.exists(os.path.join(wdir, "usr", "aaron")) and not os.path.exists(os.path.join(wdir, "usr", "bob")) and not os.path.exists(os.path.join(wdir, "etc", "users.db")),
           "the right password wipes everything, files included")
     check("Create the administrator account" in text(w), "and restarts into first-run setup")
+
+    # removing Phoenix OS completely, from the Shell: back to plain CraftOS
+    w.type("bob"); w.key("enter"); w.type("pw"); w.key("enter"); w.type("pw"); w.key("enter", settle=1.5)
+    menu(w, "Shell")
+    w.type("wipe"); w.key("enter", settle=0.3)
+    w.type("2"); w.key("enter", settle=0.2)
+    w.type("y"); w.key("enter", settle=0.2)
+    check("Phoenix OS itself is removed" in text(w), "removing says Phoenix OS goes too")
+    w.type("WIPE"); w.key("enter", settle=0.2)
+    w.type("pw"); w.key("enter", settle=1)
+    w.run(4)
+    check(not any(os.path.exists(os.path.join(wdir, p)) for p in ("system", "lib", "apps", "startup.lua", "etc")),
+          "Remove Phoenix OS takes all of it off the computer")
+    check(os.path.isdir(os.path.join(wdir, "usr", "bob")), "keeping files when asked")
+    check(any(r.startswith(">") for r in w.screen()) and "CraftOS" in text(w), "and the computer starts plain CraftOS")
+    shot(w, "40f_removed")
 
     # programs: can't recolour the screen, and ask before shutting down
     e = boot()
@@ -1567,10 +1642,10 @@ def main():
     shot(e, "43_disk_popup")
     p = e.find(" Open ")
     e.click(p[0] + 2, p[1], settle=0.5)
-    check("/disk" in text(e) and "songs" in text(e), "Open shows what's on the disk")
-    p = e.find("\x18") or e.find(" ^ ")
-    e.key("backspace", settle=0.3)
-    e.key("backspace", settle=0.3)
+    check("disk - Files" in text(e) and "songs" in text(e), "Open shows what's on the disk")
+    p = e.find("\x18")
+    e.click(p[0], p[1], settle=0.3)  # up to the top of the computer
+    e.click(p[0], p[1], settle=0.3)  # and up to This Computer
     check("This Computer" in text(e) and "Music Mix (left)" in text(e), "This Computer lists the floppy by its name and drive")
     shot(e, "44_this_computer_disk")
     p = e.find("Music Mix")
@@ -1665,6 +1740,13 @@ def main():
     e.click(p[0] + 2, p[1], settle=0.3)
     check("Failed sign-in" in text(e) or "Failed" in text(e), "Warnings shows the failed sign-ins from earlier")
     shot(e, "53_event_viewer")
+    p = e.find(" Save ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("Save event log" in text(e) and "events-" in text(e), "Save opens the Save box with a name ready")
+    shot(e, "53b_event_save")
+    e.key("enter", settle=0.5)
+    saved = [os.path.join(b, f) for b, _d, fs_ in os.walk(os.path.join(sec, "usr", "aaron")) for f in fs_ if f.startswith("events-")]
+    check(len(saved) == 1 and "signed in" in open(saved[0]).read(), "and saves the whole log as a text file")
     close("Event Viewer")
 
     menu(e, "Minesweeper")
@@ -1789,6 +1871,215 @@ def main():
     check(re.search(r"Your files\s+\d+K", row) is not None, "with how much each thing takes up")
     shot(e, "49b_storage")
     os.remove(filler)
+
+    # printing: Editor > Print, the Print box, the queue waiting for paper, the Shell's print
+    prn = os.path.join(tmp, "print")
+    install(prn)
+    pdocs = os.path.join(prn, "usr", "aaron", "documents")
+    os.makedirs(pdocs)
+    body = "\n".join(f"Line {i}: the quick brown fox jumps over the lazy dog" for i in range(1, 16))
+    with open(os.path.join(pdocs, "report.txt"), "w") as f:
+        f.write("Weekly report\n\n" + body + "\n")
+    e = Emu(LUA, prn, printers={"top": {"paper": 3, "ink": 64, "out": 13}})
+    e.boot()
+    e.run(2)
+    e.type("aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1.5)
+    menu(e, "Shell")
+    e.type("open editor /usr/aaron/documents/report.txt"); e.key("enter", settle=1)
+    e.queue("key", e.E.key_code("leftCtrl"), False); e.run(0.02)
+    e.key("p", settle=0.5)
+    e.queue("key_up", e.E.key_code("leftCtrl")); e.run(0.3)
+    t = text(e)
+    check("Print: report.txt" in t and "Printer (top)" in t and "Paper 3" in t and "3 pages" in t, "Ctrl+P in Editor opens the Print box")
+    shot(e, "50_print_box")
+    p = e.find(" + ")
+    e.click(p[0] + 1, p[1], settle=0.2)
+    check("3 pages x 2 = 6 sheets" in text(e) and "Not enough paper" in text(e), "copies, and a warning when there isn't enough paper")
+    e.key("enter", settle=0.3)
+    e.run(3)
+    check(len(e.printed("top")) == 3 and "Out of paper" in text(e), "it prints what it can, then says it's out of paper")
+    rows = e.screen()
+    check(e.dump()[1][e.h - 1].count("1") >= 1, "the printer icon by the clock turns orange")
+    shot(e, "51_print_paused")
+    p = e.find(" Print queue ")
+    e.click(p[0] + 2, p[1], settle=1)
+    check("report.txt" in text(e) and "Out of paper" in text(e) and "3/6" in text(e), "the print queue shows the job and why it's stuck")
+    shot(e, "52_print_queue")
+    e.set_printer("top", paper=10)
+    e.run(4)
+    pages = e.printed("top")
+    check(len(pages) == 6 and "Printed" in text(e), "adding paper finishes the job by itself")
+    check(pages[0][0] == "report.txt 1/3" and pages[0][1].startswith("Weekly report\n\nLine 1: the quick brown") and pages[3][0] == "report.txt 1/3",
+          "pages are titled and wrapped to the page, both copies")
+    check(all(len(l) <= 25 for _t, x in pages for l in x.split("\n")), "nothing runs off the page")
+    p = e.find(" OK ")
+    if p:
+        e.click(p[0] + 1, p[1], settle=0.2)
+    menu(e, "Shell")
+    e.type("print documents/report.txt"); e.key("enter", settle=0.5)
+    check("Printing report.txt on Printer (top): 3" in text(e), "the Shell's print command prints a file")
+    e.run(3)
+    check(len(e.printed("top")) == 9, "and it comes out")
+    e2 = Emu(LUA, prn)
+    e2.boot()
+    e2.run(2)
+    sign_in(e2, "aaron", "pw")
+    menu(e2, "Shell")
+    e2.type("open editor /usr/aaron/documents/report.txt"); e2.key("enter", settle=1)
+    e2.queue("key", e2.E.key_code("leftCtrl"), False); e2.run(0.02)
+    e2.key("p", settle=0.5)
+    e2.queue("key_up", e2.E.key_code("leftCtrl")); e2.run(0.3)
+    check("No printer is connected" in text(e2), "with no printer, Print says so")
+
+    # Lua files: opening one runs it; View code shows it in the Text Viewer, in colour,
+    # with Edit and Run buttons
+    with open(os.path.join(pdocs, "hello.lua"), "w") as f:
+        f.write('-- says hello\nlocal name = "Phoenix"\nprint("Hello from " .. name)\n')
+    menu(e2, "Shell")
+    e2.type("lua"); e2.key("enter")
+    e2.type('phoenix.open("/usr/aaron/documents/hello.lua")'); e2.key("enter", settle=1)
+    check("Hello from Phoenix" in text(e2), "opening a Lua file runs it")
+    shot(e2, "53_lua_runs")
+    e2.key("enter", settle=0.5)  # closes the finished program's window
+    e2.type('phoenix.open("/usr/aaron/documents/hello.lua", "view")'); e2.key("enter", settle=1)
+    t = text(e2)
+    check("hello.lua - Text Viewer" in t and " 1 -- says hello" in t, "View code shows it in the Text Viewer with line numbers")
+    rows = e2.screen()
+    y = next(i for i, r in enumerate(rows) if "-- says hello" in r)
+    x = rows[y].find("local") if "local" in rows[y] else None
+    y2 = next(i for i, r in enumerate(rows) if 'local name' in r)
+    check(e2.dump()[1][y2][rows[y2].find("local")] == "b", "in colour (keywords blue)")
+    check(" Edit " in rows[next(i for i, r in enumerate(rows) if "Text Viewer" in r) + 1] or "Edit" in t and "Run" in t, "with Edit and Run buttons")
+    shot(e2, "54_viewer_code")
+
+    # Store apps written for plain CraftOS: files read by a relative name come from the
+    # app's own folder, and what a standard user's copy writes there goes to their home
+    old = os.path.join(tmp, "oldapp")
+    install(old)
+    app = os.path.join(old, "opt", "oldgame")
+    os.makedirs(os.path.join(app, "models"))
+    with open(os.path.join(app, "models", "wall"), "w") as f:
+        f.write("WALLDATA")
+    with open(os.path.join(app, "app.cfg"), "w") as f:
+        f.write('{ name = "Old Game", group = false, w = 45, h = 12 }\n')
+    with open(os.path.join(app, "main.lua"), "w") as f:
+        f.write('local path = "/" .. fs.getDir(shell.getRunningProgram())\n'
+                'local f = fs.open("models/wall", "r")\n'
+                'print("model: " .. (f and f.readAll() or "MISSING")) if f then f.close() end\n'
+                'if not fs.exists(path .. "/settings") then\n'
+                '  local w, err = fs.open(path .. "/settings", "w")\n'
+                '  if not w then print("write failed: " .. tostring(err)) else w.write("saved by " .. phoenix.user()) w.close() end\n'
+                'end\n'
+                'local r = fs.open(path .. "/settings", "r")\n'
+                'print("settings: " .. (r and r.readAll() or "MISSING")) if r then r.close() end\n'
+                'os.pullEvent("key")\n')
+    e = Emu(LUA, old)
+    e.boot()
+    e.run(2)
+    e.type("aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1.5)
+    menu(e, "Shell")
+    e.type("lua"); e.key("enter")
+    e.type('phoenix.users.add("bob", "pw", false)'); e.key("enter", settle=0.3)
+    e.type("exit()"); e.key("enter"); e.type("exit"); e.key("enter", settle=0.3)
+    menu(e, "Sign out")
+    sign_in(e, "bob", "pw")
+    e.run(1)
+    menu(e, "Old Game")
+    e.run(1)
+    check("model: WALLDATA" in text(e), "an old-style app finds its own files by a relative name")
+    check("settings: saved by bob" in text(e) and not os.path.exists(os.path.join(app, "settings")),
+          "and a standard user's settings go to their own copy, not into /opt")
+    check(os.path.exists(os.path.join(old, "usr", "bob", ".appdata", "oldgame", "settings")), "kept in their home folder")
+    # the same when it's run from the Shell (as Shell tools are)
+    e.key("enter", settle=0.3)
+    os.remove(os.path.join(old, "usr", "bob", ".appdata", "oldgame", "settings"))
+    menu(e, "Shell")
+    e.type("/opt/oldgame/main.lua"); e.key("enter", settle=0.8)
+    check("model: WALLDATA" in text(e) and "settings: saved by bob" in text(e), "and the same from the Shell")
+    e.key("enter", settle=0.3)
+
+    # each app gets its own top of the drive: written the way CC Minecraft and Musicify are
+    app2 = os.path.join(old, "opt", "rootgame")
+    os.makedirs(app2)
+    with open(os.path.join(app2, "app.cfg"), "w") as f:
+        f.write('{ name = "Root Game", group = false, w = 45, h = 14 }\n')
+    with open(os.path.join(app2, "blittle"), "w") as f:
+        f.write('function hello() return "api ok" end\n')
+    with open(os.path.join(app2, "helper.lua"), "w") as f:
+        f.write('return { name = "helper ok" }\n')
+    with open(os.path.join(app2, "logo.nfp"), "w") as f:
+        f.write("e0\n0e\n")
+    with open(os.path.join(app2, "main.lua"), "w") as f:
+        f.write('local path = "/" .. shell.dir()\n'
+                'os.loadAPI(path .. "/blittle")\n'
+                'print(blittle.hello(), require("helper").name)\n'
+                'print("logo " .. #paintutils.loadImage("logo.nfp"))\n'
+                'if not fs.exists("worlds") then fs.makeDir("worlds") end\n'
+                'local w = fs.open("worlds/w1.txt", "a") w.write(phoenix.user() .. ";") w.close()\n'
+                'local r = fs.open("worlds/w1.txt", "r") print("world " .. r.readAll()) r.close()\n'
+                'print("list " .. table.concat(fs.list("worlds"), ","))\n'
+                'local l = fs.open("/lib/semver.lua", "w") l.write("return { v = \'lib ok\' }") l.close()\n'
+                'print(require("semver").v)\n'
+                'local s = fs.open("/startup.lua", "w") print("startup " .. tostring(s ~= nil)) if s then s.write("x") s.close() end\n'
+                'os.pullEvent("key")\n')
+    real_startup = open(os.path.join(old, "startup.lua")).read()
+    for who in ("bob", "aaron"):
+        e = Emu(LUA, old)  # apps are found at start-up
+        e.boot()
+        e.run(2)
+        sign_in(e, who, "pw")
+        e.run(1)
+        menu(e, "Root Game")
+        e.run(1.5)
+        t = text(e)
+        check("api ok" in t and "helper ok" in t and "logo " in t, f"an app finds its own APIs, modules and pictures at 'the top of the drive' ({who})")
+        check(f"world {who};" in t and "list w1.txt" in t, f"saves to 'the top of the drive' work, separately for each person ({who})")
+        check("lib ok" in t and "startup true" in t, f"it can install its own libraries in '/lib' ({who})")
+        e.key("enter", settle=0.3)
+    check(open(os.path.join(old, "startup.lua")).read() == real_startup and not os.path.exists(os.path.join(old, "lib", "semver.lua"))
+          and not os.path.exists(os.path.join(old, "worlds")), "but the real top of the drive is untouched")
+    check(os.path.exists(os.path.join(old, "usr", "bob", ".appdata", "rootgame", "worlds", "w1.txt"))
+          and os.path.exists(os.path.join(old, "usr", "aaron", ".appdata", "rootgame", "lib", "semver.lua")), "everything it saved is in each person's own folder")
+    shot(e, "55_root_game")
+
+    # now playing in the sound panel: a music app says what's on, the panel's buttons control it
+    fm = os.path.join(old, "opt", "fakemusic")
+    os.makedirs(fm)
+    with open(os.path.join(fm, "app.cfg"), "w") as f:
+        f.write('{ name = "Fake Music", group = false, w = 30, h = 8 }\n')
+    with open(os.path.join(fm, "main.lua"), "w") as f:
+        f.write('local playing = true\n'
+                'local function tell() phoenix.media.set({ title = "Never Gonna Stop", artist = "Test Band", playing = playing }) end\n'
+                'tell()\n'
+                'while true do\n'
+                '  local ev, a = os.pullEvent()\n'
+                '  if ev == "phoenix_media" then\n'
+                '    if a == "toggle" then playing = not playing end\n'
+                '    print("got " .. a) tell()\n'
+                '  end\n'
+                'end\n')
+    e = Emu(LUA, old)
+    e.boot()
+    e.run(2)
+    sign_in(e, "aaron", "pw")
+    bar = e.screen()[e.h - 1]
+    sound_x = bar.rfind("#")
+    e.click(sound_x + 1, e.h, settle=0.3)
+    check("Never Gonna Stop" not in text(e), "with nothing playing, the sound panel is just volume")
+    e.click(2, 2, settle=0.3)
+    menu(e, "Fake Music")
+    e.run(0.5)
+    bar = e.screen()[e.h - 1]
+    e.click(bar.rfind("#") + 1, e.h, settle=0.3)
+    check("Never Gonna Stop" in text(e) and "Test Band" in text(e), "while something plays, the sound panel shows it")
+    shot(e, "56_now_playing")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if "Test Band" in r) + 1
+    vy = next(i for i, r in enumerate(rows) if " Volume" in r)
+    x0 = rows[vy].find(" Volume")
+    e.click(x0 + 1 + 13, y + 1, settle=0.5)  # the middle of the 26-wide panel: play/pause
+    e.click(2, 2, settle=0.3)
+    check("got toggle" in text(e), "its play/pause button reaches the app")
 
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")

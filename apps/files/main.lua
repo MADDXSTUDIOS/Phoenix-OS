@@ -29,6 +29,20 @@ local function human(n)
     return n .. " B"
 end
 
+-- A little coloured icon before each name, by kind of file
+local ICON_DIR, ICON_DRIVE = { "\143", colors.orange }, { "\140", colors.gray }
+local KINDS = {
+    lua = { "\187", colors.blue }, lnk = { "\26", colors.gray }, nfp = { "\4", colors.magenta },
+    txt = { "\140", colors.lightBlue }, md = { "\140", colors.lightBlue }, log = { "\140", colors.lightBlue },
+}
+local function iconFor(name)
+    local k = KINDS[(name:match("%.([%w_]+)$") or ""):lower()]
+    return k or { "\140", colors.lightGray }
+end
+local function row(text, icon, fg)
+    return { text = " " .. text, icon = icon[1], iconFg = icon[2], fg = fg }
+end
+
 local function try(fn, ...)
     local ok, err = pcall(fn, ...)
     if not ok then ui.message(t, "Files", tostring(err)) end
@@ -49,7 +63,7 @@ end
 
 local function load()
     seen = snapshot()
-    local w = t.getSize()
+    local w = list.w
     entries = {}
     local items = {}
     local nameW = math.max(8, w - 13)
@@ -57,11 +71,8 @@ local function load()
         for _, item in ipairs(trash.list()) do
             entries[#entries + 1] = item
             local from = item.from and fs.getDir(item.from) or "?"
-            items[#items + 1] = {
-                text = (" %s %-" .. math.max(4, nameW - 12) .. "s %s"):format(item.dir and "\16" or " ",
-                    item.name:sub(1, math.max(4, nameW - 12)), ("/" .. from):sub(1, 14)),
-                fg = item.dir and colors.blue or nil,
-            }
+            items[#items + 1] = row(("%-" .. math.max(4, nameW - 4) .. "s %s"):format(
+                item.name:sub(1, math.max(4, nameW - 4)), ("/" .. from):sub(1, 14)), item.dir and ICON_DIR or iconFor(item.name))
         end
         list:setItems(items)
         status.text = #entries == 0 and "The Recycle Bin is empty" or (#entries .. (#entries == 1 and " item" or " items"))
@@ -71,23 +82,25 @@ local function load()
     if pcMode() then
         local home = "/usr/" .. user
         local function right(left, r)
-            return left .. (" "):rep(math.max(1, w - #left - #r - 1)) .. r
+            return left .. (" "):rep(math.max(1, w - 4 - #left - #r)) .. r
         end
         local function header(text)
             entries[#entries + 1] = { header = true }
-            items[#items + 1] = { text = " " .. text, fg = colors.gray }
+            items[#items + 1] = { text = text, fg = colors.gray }
         end
-        local function add(e, text, fg)
+        local function add(e, text, icon, fg)
             entries[#entries + 1] = e
-            items[#items + 1] = { text = text, fg = fg }
+            items[#items + 1] = row(text, icon, fg)
         end
         header("Your folders")
-        add({ go = home }, right(" \16 Home", home), colors.blue)
-        if fs.isDir(home .. "/documents") then add({ go = home .. "/documents" }, " \16 Documents", colors.blue) end
-        if fs.isDir(home .. "/desktop") then add({ go = home .. "/desktop" }, " \16 Desktop", colors.blue) end
+        add({ go = home }, right("Home", home), ICON_DIR)
+        if fs.isDir(home .. "/documents") then add({ go = home .. "/documents" }, "Documents", ICON_DIR) end
+        if fs.isDir(home .. "/desktop") then add({ go = home .. "/desktop" }, "Desktop", ICON_DIR) end
         header("Drives")
         local free, cap = fs.getFreeSpace("/"), fs.getCapacity and fs.getCapacity("/")
-        add({ go = "/" }, right("   This computer", human(free) .. " free" .. (cap and (" of " .. human(cap)) or "")))
+        local room = human(free) .. " free" .. (cap and (" of " .. human(cap)) or "")
+        if #room + 15 > w - 4 then room = human(free) .. " free" end
+        add({ go = "/" }, right("This computer", room), ICON_DRIVE)
         local drives = 0
         for _, side in ipairs(peripheral.getNames()) do
             if peripheral.getType(side) == "drive" then
@@ -96,11 +109,11 @@ local function load()
                     local mount = "/" .. disk.getMountPath(side)
                     local label = disk.getLabel(side) or "Floppy disk"
                     add({ go = mount, side = side, floppy = true, label = label },
-                        right("   " .. label .. " (" .. side .. ")", human(fs.getFreeSpace(mount) or 0) .. " free"))
+                        right(label .. " (" .. side .. ")", human(fs.getFreeSpace(mount) or 0) .. " free"), ICON_DRIVE)
                 elseif disk.hasAudio(side) then
-                    add({ side = side, audio = true }, right("   \14 " .. (disk.getAudioTitle(side) or "Music disc") .. " (" .. side .. ")", "Music disc"), colors.purple)
+                    add({ side = side, audio = true }, right((disk.getAudioTitle(side) or "Music disc") .. " (" .. side .. ")", "Music disc"), { "\14", colors.purple })
                 else
-                    add({ side = side, empty = true }, "   Empty drive (" .. side .. ")", colors.gray)
+                    add({ side = side, empty = true }, "Empty drive (" .. side .. ")", ICON_DRIVE, colors.gray)
                 end
             end
         end
@@ -124,13 +137,13 @@ local function load()
     table.sort(files, byName)
     for _, name in ipairs(dirs) do
         entries[#entries + 1] = { name = name, dir = true }
-        items[#items + 1] = { text = " \16 " .. name:sub(1, nameW), fg = colors.blue }
+        items[#items + 1] = row(("%-" .. nameW .. "s%8s"):format(name:sub(1, nameW), "Folder"), ICON_DIR)
     end
     for _, name in ipairs(files) do
         local size = fs.getSize(fs.combine(dir, name))
-        local shown = name:match("%.lnk$") and ("\26 " .. name:sub(1, -5)) or ("  " .. name)
+        local shown = name:match("%.lnk$") and name:sub(1, -5) or name
         entries[#entries + 1] = { name = name, size = size }
-        items[#items + 1] = (" %-" .. (nameW + 2) .. "s%9s"):format(shown:sub(1, nameW + 2), human(size))
+        items[#items + 1] = row(("%-" .. nameW .. "s%8s"):format(shown:sub(1, nameW), human(size)), iconFor(name))
     end
     list:setItems(items)
     local free = fs.getFreeSpace(dir)
@@ -143,18 +156,37 @@ local function pathOf(e) return "/" .. fs.combine(dir, e.name) end
 
 local layout
 
--- Show a folder (or This Computer). The toolbar changes between the two, so switching
--- lays the window out again.
-local function show(d)
-    local was = pcMode()
-    dir = d
-    if was ~= pcMode() then layout() else load() end
+-- Show a folder, This Computer (PC) or the Recycle Bin ("::bin"). Each has its own
+-- command bar, so switching between them lays the window out again. Back and Forward
+-- remember where you've been.
+local back, forward = {}, {}
+local function here() return binMode and "::bin" or dir end
+local function show(d, fromHistory)
+    if d ~= here() and not fromHistory then
+        back[#back + 1] = here()
+        forward = {}
+    end
+    local was = (binMode and "b" or "") .. (pcMode() and "p" or "")
+    if d == "::bin" then binMode = true else binMode, dir = false, d end
+    if was ~= (binMode and "b" or "") .. (pcMode() and "p" or "") then layout() else load() end
 end
 
 local function go(path)
-    if path == PC then show(PC)
+    if path == PC or path == "::bin" then show(path)
     elseif fs.isDir(path) then show("/" .. fs.combine(path, ""))
     else ui.message(t, "Files", "Can't open that folder.") end
+end
+
+local function goBack()
+    if #back == 0 then return end
+    forward[#forward + 1] = here()
+    show(table.remove(back), true)
+end
+
+local function goForward()
+    if #forward == 0 then return end
+    back[#back + 1] = here()
+    show(table.remove(forward), true)
 end
 
 local function up()
@@ -209,6 +241,12 @@ local function edit()
     local e = selected()
     if not e or e.dir then return end
     phoenix.open(pathOf(e), "edit")
+end
+
+local function view()
+    local e = selected()
+    if not e or e.dir then return end
+    phoenix.open(pathOf(e), "view")
 end
 
 local function run()
@@ -373,10 +411,11 @@ local function menu(idx, x, y)
         end
     elseif idx then
         local e = entries[idx]
+        local lua = not e.dir and e.name:lower():match("%.lua$") ~= nil
         items = {
-            { "Open", open },
+            { lua and "Run" or "Open", open },
             { "Edit", edit, disabled = e.dir },
-            { "Run", run, disabled = e.dir or e.name:match("%.lnk$") ~= nil },
+            lua and { "View code", view } or { "Run", run, disabled = e.dir or e.name:match("%.lnk$") ~= nil },
             { "-" },
             { "Cut", function() setClip("cut") end },
             { "Copy", function() setClip("copy") end },
@@ -399,23 +438,114 @@ local function menu(idx, x, y)
 end
 
 ------------------------------------------------------------------ layout
+-- The window, Windows-style: back / forward / up and the address on top, a command
+-- bar under it, places down the left (when there's room), the files with a header,
+-- and a status bar along the bottom.
+local function places()
+    local home = "/usr/" .. user
+    local out = {
+        { "Home", home }, { "Documents", home .. "/documents" }, { "Desktop", DESKTOP },
+        { "Computer", PC }, { "Recycle Bin", "::bin" },
+    }
+    for i = #out, 1, -1 do
+        local p = out[i][2]
+        if p ~= PC and p ~= "::bin" and not fs.isDir(p) then table.remove(out, i) end
+    end
+    return out
+end
+
+-- The address bar: where you are, as steps you can tap to go back up to.
+local function crumbs()
+    if binMode then return { { "Recycle Bin", "::bin" } } end
+    if pcMode() then return { { "This Computer", PC } } end
+    local home = "/usr/" .. user
+    local out, path, rest = { { "Computer", "/" } }, "", dir
+    if dir == home or dir:sub(1, #home + 1) == home .. "/" then
+        out, path, rest = { { "Home", home } }, home, dir:sub(#home + 1)
+    end
+    for part in rest:gmatch("[^/]+") do
+        path = path .. "/" .. part
+        out[#out + 1] = { part, path }
+    end
+    return out
+end
+
 layout = function()
     local w, h = t.getSize()
     form:clear()
+    local navW = w >= 50 and 16 or 0 -- places down the left, when there's room
+    local lx = navW + 1
     form.paint = function()
         t.setBackgroundColor(colors.lightGray)
         t.setCursorPos(1, 1)
         t.write((" "):rep(w))
-        t.setCursorPos(1, 2)
-        t.setBackgroundColor(colors.gray)
-        t.setTextColor(colors.white)
-        t.write(ui.fit(binMode and " Deleted things. Right-click to restore."
-            or (pcMode() and " This Computer" or (" " .. dir)), w))
+        t.setCursorPos(1, h)
+        t.write((" "):rep(w))
+        t.setBackgroundColor(colors.white)
+        for y = 2, h - 1 do
+            t.setCursorPos(1, y)
+            t.write((" "):rep(w))
+        end
+        if navW > 0 then
+            t.setTextColor(colors.lightGray)
+            for y = 3, h - 1 do
+                t.setCursorPos(navW, y)
+                t.write("\149")
+            end
+        end
+        t.setCursorPos(lx, 3)
+        t.setTextColor(colors.gray)
+        local head = pcMode() and "" or "   Name"
+        t.write(ui.fit(head, w - lx + 1))
+        if not binMode and not pcMode() and w - lx > 12 then
+            t.setCursorPos(w - 5, 3)
+            t.write("Size")
+        end
     end
+    -- back, forward, up
+    local function nav(x, text, fn)
+        form:add(ui.button({ x = x, y = 1, w = 3, text = text, bg = colors.lightGray, focusable = false, onClick = fn }))
+    end
+    nav(1, "\27", goBack)
+    nav(4, "\26", goForward)
+    nav(7, "\24", up)
+    -- the address
+    form:add({
+        x = 11, y = 1, w = w - 14, h = 1,
+        hit = function(self, x, y) return y == self.y and x >= self.x and x < self.x + self.w end,
+        draw = function(self, tt)
+            tt.setCursorPos(self.x, self.y)
+            tt.setBackgroundColor(colors.white)
+            local list = crumbs()
+            self.spots = {}
+            local text, x = " ", self.x + 1
+            for i, c in ipairs(list) do
+                local label = c[1] .. (i < #list and " \16 " or "")
+                self.spots[#self.spots + 1] = { x1 = x, x2 = x + #c[1] - 1, to = c[2] }
+                text = text .. label
+                x = x + #label
+            end
+            -- too long: keep the end (where you are)
+            if #text > self.w then text = "\171" .. text:sub(#text - self.w + 2) end
+            tt.setTextColor(colors.black)
+            tt.write(ui.fit(text, self.w))
+        end,
+        click = function(self, _, x)
+            for _, spot in ipairs(self.spots or {}) do
+                if x >= spot.x1 and x <= spot.x2 and spot.to ~= here() then go(spot.to) return end
+            end
+            if binMode or pcMode() then return end
+            local typed = ui.prompt(t, "Go to", "Folder:", dir)
+            if typed and typed:match("%S") then go(typed) end
+        end,
+    })
+    form:add(ui.button({ x = w - 2, y = 1, w = 3, text = "@", bg = colors.lightGray, focusable = false, onClick = function() load() end }))
+    -- the command bar (as many as fit; everything's on the right-click menu too)
     local x = 2
     local function button(text, fn)
-        form:add(ui.button({ x = x, y = 1, text = text, bg = colors.white, focusable = false, onClick = fn }))
-        x = x + #text + 3
+        if x + #text - 1 > w - 1 then return end
+        form:add(ui.button({ x = x, y = 2, text = text, bg = colors.white, fg = colors.black, focusable = false, onClick = fn }))
+        x = x + #text + 2
     end
     if binMode then
         button("Restore", restore)
@@ -426,21 +556,35 @@ layout = function()
         button("Eject", eject)
         button("Play", play)
         button("Stop", stop)
-        button("Refresh", load)
     else
-        button("\24", up)
-        button("New", newItem)
-        button("Edit", edit)
+        button("+ New", newItem)
+        button("Open", open)
+        button("Cut", function() setClip("cut") end)
+        button("Copy", function() setClip("copy") end)
+        button("Paste", paste)
         button("Rename", rename)
         button("Delete", delete)
-        button("Run", run)
+        button("Edit", edit)
+    end
+    -- places down the left
+    if navW > 0 then
+        local list = places()
+        local items, sel = {}, 0
+        for i, p in ipairs(list) do
+            local icon = p[2] == PC and ICON_DRIVE or (p[2] == "::bin" and { "\127", colors.gray } or ICON_DIR)
+            items[i] = { text = " " .. p[1], icon = icon[1], iconFg = icon[2] }
+            if p[2] == here() then sel = i end
+        end
+        local navList = form:add(ui.list({ x = 1, y = 3, w = navW - 1, h = h - 3, items = items, sel = sel,
+            onSelect = function(_, i) go(list[i][2]) end }))
+        navList.focusable = false
     end
     list = form:add(ui.list({
-        x = 1, y = 3, w = w, h = math.max(1, h - 3),
+        x = lx, y = 4, w = w - lx + 1, h = math.max(1, h - 4),
         onOpen = binMode and restore or open,
         onMenu = function(_, idx, mx, my) menu(idx, mx, my) end,
     }))
-    status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray }))
+    status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray, bg = colors.lightGray }))
     form:setFocus(list)
     load()
 end
@@ -466,7 +610,7 @@ form.onEvent = function(ev, id)
     end
 end
 form.onKey = function(k)
-    if k == keys.backspace then up() return true end
+    if k == keys.backspace then goBack() return true end
     if k == keys.delete then if binMode then purge() else delete() end return true end
     if k == keys.f5 then load() return true end
 end

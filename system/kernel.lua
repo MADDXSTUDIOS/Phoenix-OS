@@ -55,9 +55,20 @@ local function protected(path)
 end
 K.protected = protected
 
+-- Phoenix's own files (the system, libraries, built-in apps and start-up) are locked
+-- for everyone, administrators too, so nothing changes them by accident. An
+-- administrator can open them up until the next restart (see the help pages on the
+-- website); even then, the Allow / Block box still asks first.
+local function core(path)
+    path = combine(path, ""):lower()
+    return path ~= ".settings" and protected(path)
+end
+K.coreOpen = false
+
 -- May process p write to path? Asks the person when it has to.
 local function guardWrite(p, path)
     if not p or p.system or p.sysTrust or not protected(path) then return true end
+    if core(path) and not K.coreOpen then return false end
     local d = p.sysDecision
     if d and d.run == K.runId(p) then return d.ok end
     return K.askSystemWrite(p, path)
@@ -69,7 +80,10 @@ function K.runId(p)
     return ctl and ctl.runId and ctl.runId() or 0
 end
 
-local function blocked(path) return "/" .. combine(path, "") .. ": Blocked by Phoenix Security" end
+local function blocked(path)
+    if core(path) and not K.coreOpen then return "/" .. combine(path, "") .. ": Phoenix OS files are locked" end
+    return "/" .. combine(path, "") .. ": Blocked by Phoenix Security"
+end
 
 -- Run kernel code with full rights, whichever process happens to be calling.
 local function privileged(fn, ...)
@@ -113,15 +127,100 @@ local function patchFs()
             return o[name](path, ...)
         end
     end
-    for _, n in ipairs({ "getSize", "attributes", "getDrive", "getFreeSpace", "getCapacity" }) do guard(n, false) end
-    for _, n in ipairs({ "makeDir", "delete" }) do guard(n, true) end
-    realfs.exists = function(path) return can(K.current, path, false) and o.exists(path) end
-    realfs.isDir = function(path) return can(K.current, path, false) and o.isDir(path) end
+    -- Ember Store apps were mostly written for a plain CraftOS computer, where they
+    -- treat the top of the drive as their own: data files at the top ("models/wall"),
+    -- saves and settings at the top ("/worlds"), libraries dropped into /lib. In
+    -- Phoenix each app (anything run from /opt/<app>) gets its own private top of the
+    -- drive, in layers. For a path at the top of the drive (or in the app's own folder):
+    --   1. the person's own copy for this app, /usr/<user>/.appdata/<app>/: anything
+    --      the app has saved. Every write goes here, so standard users can save, each
+    --      person has their own saves, and a Store update can't wipe them;
+    --   2. the app's own folder, /opt/<app>/: the files it came with;
+    --   3. the real drive.
+    -- Never redirected: CraftOS's /rom, people's real files in /usr, /tmp, floppies and
+    -- other apps' folders in /opt. Writing to "/startup.lua" this way only ever reaches
+    -- the app's own copy, so it can't take over the computer either.
+    local PASS = { rom = true, usr = true, tmp = true, opt = true }
+    local function homeOf(p)
+        if p.appHome then return p.appHome end
+        local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
+        local id = type(prog) == "string" and combine(prog, ""):match("^opt/([^/]+)/")
+        return id and ("/opt/" .. id) or nil
+    end
+    -- For a process running an app: the path relative to the app's own top of the
+    -- drive, its two layers, and the real path; nil when it isn't redirected.
+    local function layers(path)
+        local p = K.current
+        local appHome = p and type(path) == "string" and homeOf(p)
+        if not appHome then return nil end
+        local abs, home = combine(path, ""), combine(appHome, "")
+        local rel
+        if abs == home or abs:sub(1, #home + 1) == home .. "/" then
+            rel = abs:sub(#home + 2)
+        else
+            local top = abs:match("^([^/]+)")
+            if not top or PASS[top] or top:match("^disk%d*$") then return nil end
+            rel = abs
+        end
+        local mine = combine("usr/" .. p.user .. "/.appdata/" .. home:match("([^/]+)$"), rel)
+        return rel, mine, combine(home, rel), abs
+    end
+    local function mine(path, write)
+        local rel, own, shipped, real = layers(path)
+        if not rel then return path end
+        if write then
+            local dir = fs.getDir(own)
+            if dir ~= "" and not o.exists(dir) then o.makeDir(dir) end
+            -- appending to a file it came with: start from that file
+            if write == "a" and not o.exists(own) then
+                local from = o.exists(shipped) and shipped or (o.exists(real) and real)
+                if from and not o.isDir(from) then o.copy(from, own) end
+            end
+            return own
+        end
+        if o.exists(own) then return own end
+        if o.exists(shipped) then return shipped end
+        return real
+    end
+    local function guardRead(name)
+        realfs[name] = function(path, ...)
+            path = mine(path)
+            if not can(K.current, path, false) then error(denied(path), 2) end
+            return o[name](path, ...)
+        end
+    end
+    for _, n in ipairs({ "getSize", "attributes" }) do guardRead(n) end
+    for _, n in ipairs({ "getDrive", "getFreeSpace", "getCapacity" }) do guard(n, false) end
+    for _, n in ipairs({ "makeDir", "delete" }) do
+        realfs[n] = function(path, ...)
+            path = mine(path, true)
+            if not can(K.current, path, true) then error(denied(path), 2) end
+            if not guardWrite(K.current, path) then error(blocked(path), 2) end
+            return o[n](path, ...)
+        end
+    end
+    realfs.exists = function(path) path = mine(path) return can(K.current, path, false) and o.exists(path) end
+    realfs.isDir = function(path) path = mine(path) return can(K.current, path, false) and o.isDir(path) end
     realfs.isReadOnly = function(path)
         if not can(K.current, path, true) then return true end
         return o.isReadOnly(path)
     end
     realfs.list = function(path)
+        local rel, own, shipped, real = layers(path)
+        if rel then
+            -- everything the app can see there, from all three layers
+            local seen, out = {}, {}
+            for _, dir in ipairs({ own, shipped, real }) do
+                if o.isDir(dir) and can(K.current, dir, false) then
+                    for _, name in ipairs(o.list(dir)) do
+                        if not seen[name] then seen[name] = true out[#out + 1] = name end
+                    end
+                end
+            end
+            if #out == 0 and not o.isDir(own) and not o.isDir(shipped) and not o.isDir(real) then error("/" .. combine(path, "") .. ": Not a directory", 2) end
+            table.sort(out)
+            return out
+        end
         local p = K.current
         if not can(p, path, false) then error(denied(path), 2) end
         local items = o.list(path)
@@ -136,6 +235,7 @@ local function patchFs()
         if type(path) == "string" and type(mode) == "string" then
             local p = K.current
             local plain = mode:sub(1, 1) == "r" and not mode:find("+", 1, true)
+            path = mine(path, (not plain) and (mode:sub(1, 1) == "a" and "a" or true))
             if not can(p, path, false) or (not plain and not can(p, path, true)) then
                 return nil, denied(path)
             end
@@ -144,6 +244,7 @@ local function patchFs()
         return o.open(path, mode)
     end
     realfs.move = function(from, to)
+        from, to = mine(from), mine(to, true)
         local p = K.current
         if not can(p, from, true) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
@@ -152,6 +253,7 @@ local function patchFs()
         return o.move(from, to)
     end
     realfs.copy = function(from, to)
+        from, to = mine(from), mine(to, true)
         local p = K.current
         if not can(p, from, false) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
@@ -488,6 +590,7 @@ local function finish(p, ok, err)
     for id in pairs(p.alarms) do orig.os.cancelAlarm(id) end
     if p.win then sys.wm.destroy(p.win) end
     K.procs[p.pid] = nil
+    if K.media and K.media.pid == p.pid then K.media = nil end
     if not ok and not p.killed then
         local msg = tostring(err)
         if msg ~= "Terminated" then
@@ -564,6 +667,10 @@ function K.spawn(o)
         p.user, p.admin, p.system = parent.user, parent.admin, false
     end
     if not p.system and not s then return nil, "Nobody is signed in" end
+    -- an Ember Store app's own folder, for files it reads by a relative name (patchFs)
+    if parent and parent.appHome then p.appHome = parent.appHome end
+    local app = type(o.app) == "string" and K.apps and K.apps[o.app]
+    if app and app.dir:sub(1, 5) == "/opt/" then p.appHome = app.dir end
 
     local main
     if o.fn and trusted then
@@ -844,8 +951,10 @@ function K.launchApp(id, args, monitor)
             end
         end
     end
+    -- an Ember Store app starts in its own folder, as it would on a plain computer
+    local dir = app.dir:sub(1, 5) == "/opt/" and combine(app.dir, "") or nil
     return K.spawn({
-        path = app.dir .. "/main.lua", name = app.name, app = id, args = args,
+        path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir,
         window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
             resizable = app.resizable, monitor = monitor, style = app.style },
     })
@@ -876,10 +985,11 @@ function K.setDisplay(side, c)
 end
 
 ------------------------------------------------------------------ opening files
--- Which app opens which kind of file. Anything not listed opens in the Text Viewer.
+-- Which app opens which kind of file. Anything not listed opens in the Text Viewer;
+-- "run" means the file is a program, and opening it runs it (Lua files).
 -- /etc/filetypes.cfg can add to or change this: { lua = "viewer", nfp = "paint" }
 K.fileTypes = {
-    txt = "viewer", md = "viewer", log = "viewer", cfg = "viewer", lua = "viewer",
+    txt = "viewer", md = "viewer", log = "viewer", cfg = "viewer", lua = "run",
     json = "viewer", csv = "viewer", ini = "viewer", nfp = "paint",
 }
 
@@ -894,7 +1004,7 @@ local function fileType(path)
         return type(t) == "table" and t or nil
     end)
     local app = (custom and ext and custom[ext]) or (ext and K.fileTypes[ext]) or "viewer"
-    if not K.apps[app] then app = "viewer" end
+    if app ~= "run" and not K.apps[app] then app = "viewer" end
     return app
 end
 
@@ -909,7 +1019,8 @@ function K.readShortcut(path)
     return data
 end
 
--- Open a file or folder with the right app. how = "edit" opens files in the Editor.
+-- Open a file or folder with the right app. how = "edit" opens files in the Editor,
+-- how = "view" in the Text Viewer (to read a program's code rather than run it).
 function K.openFile(path, how, depth)
     if type(path) ~= "string" then return nil, "No file given" end
     path = "/" .. combine(path, "")
@@ -923,7 +1034,13 @@ function K.openFile(path, how, depth)
         return K.openFile(link.target, nil, (depth or 0) + 1)
     end
     if how == "edit" then return K.launchApp("editor", { path, n = 1 }) end
-    return K.launchApp(fileType(path), { path, n = 1 })
+    if how == "view" then return K.launchApp("viewer", { path, n = 1 }) end
+    local app = fileType(path)
+    if app == "run" then
+        local name = path:match("([^/]+)$")
+        return K.spawn({ path = path, name = name, args = { n = 0 }, hold = true, window = { title = name, w = 46, h = 15 } })
+    end
+    return K.launchApp(app, { path, n = 1 })
 end
 
 ------------------------------------------------------------------ per-user settings
@@ -1108,6 +1225,43 @@ function K.makeApi(p)
         return true
     end
     -- What's new: the release notes, /system/whatsnew.txt (anyone can read them).
+    -- the lock on Phoenix's own files (guardWrite): open until restart, or close again
+    A.seal = {
+        get = function() return not K.coreOpen end,
+        set = function(on, password)
+            if on then K.coreOpen = false K.log("INFO", p.user .. " locked Phoenix OS files again") return true end
+            if not isAdmin() then return false, "Administrator rights needed" end
+            local who = p.elevatedBy or p.user
+            local u = privileged(sys.users.verify, who, tostring(password or ""))
+            if not (u and u.admin) then
+                K.log("WARN", "Wrong password unlocking Phoenix OS files, by " .. p.user)
+                return false, "That isn't " .. who .. "'s password"
+            end
+            K.coreOpen = true
+            K.log("WARN", p.user .. " unlocked Phoenix OS files until restart")
+            return true
+        end,
+    }
+    -- Now playing, for the sound panel by the clock: a music app (Phoenix Music) says
+    -- what's on; the panel's buttons send it "phoenix_media" events: "toggle", "next", "prev".
+    A.media = {
+        set = function(info)
+            if type(info) ~= "table" or type(info.title) ~= "string" then return false end
+            K.media = { pid = p.pid, title = info.title:sub(1, 80), playing = info.playing == true,
+                artist = type(info.artist) == "string" and info.artist:sub(1, 60) or nil }
+            sys.wm.dirty = true
+            return true
+        end,
+        clear = function()
+            if K.media and K.media.pid == p.pid then K.media = nil sys.wm.dirty = true end
+        end,
+    }
+    A.printing = {
+        printers = function() return K.printers() end,
+        submit = function(job) return K.submitPrint(p, job) end,
+        jobs = function() return K.printJobs() end,
+        cancel = function(id) return K.cancelPrint(p, id) end,
+    }
     function A.whatsnew()
         return privileged(function()
             local f = orig.fs.open("/system/whatsnew.txt", "r")
@@ -1149,7 +1303,7 @@ function K.makeApi(p)
         -- then restart into first-run setup. Administrators only, and the administrator's
         -- password again (whoever signed off this program, if it was elevated), so a
         -- computer left signed in can't be wiped by whoever walks up to it.
-        wipe = function(password, keepFiles)
+        wipe = function(password, keepFiles, remove)
             if not isAdmin() then return false, "Administrator rights needed" end
             local who = p.elevatedBy or p.user
             local u = privileged(sys.users.verify, who, tostring(password or ""))
@@ -1157,8 +1311,8 @@ function K.makeApi(p)
                 K.log("WARN", "Wrong password for a wipe by " .. p.user)
                 return false, "That isn't " .. who .. "'s password"
             end
-            K.log("WARN", p.user .. " wiped Phoenix OS" .. (keepFiles and " (files kept)" or ""))
-            K.wipeKeep = keepFiles == true
+            K.log("WARN", p.user .. (remove and " removed Phoenix OS" or " wiped Phoenix OS") .. (keepFiles and " (files kept)" or ""))
+            K.wipeKeep, K.wipeRemove = keepFiles == true, remove == true
             K.power("wipe")
             return true
         end,
@@ -1271,6 +1425,155 @@ function K.startGuest()
     K.startSession({ name = "guest", admin = false, guest = true })
     sys.wm.alert("Guest account", "You're signed in as a guest. Anything you save or change is deleted when you sign out, so the next person starts fresh. Guests can't install apps or change system settings.")
     return true
+end
+
+------------------------------------------------------------------ printing
+-- The print queue. Apps lay out their pages (lib/print.lua) and hand them over; the
+-- kernel prints them a page at a time, so a job carries on after its app has closed.
+-- When a printer runs out of paper or ink, or its tray is full, the job waits and
+-- its owner gets told once; it carries on by itself once that's sorted.
+-- A job: { id, user, title, printer, pages = { { "line", ... }, ... }, copies,
+--          done = pages printed so far, status = "Waiting" / "Printing" / a problem }
+K.printQueue = {}
+local nextJob = 1
+local PAGE_W, PAGE_H = 25, 21
+
+-- The sound panel's play/pause, next and previous buttons
+function K.mediaControl(action)
+    if K.media and K.procs[K.media.pid] then orig.os.queueEvent("phoenix_media", action) end
+end
+
+function K.printers()
+    local out = {}
+    local rp = realG.peripheral
+    for _, name in ipairs(rp.getNames()) do
+        if rp.getType(name) == "printer" then
+            local paper, ink = 0, 0
+            pcall(function() paper = rp.call(name, "getPaperLevel") or 0 end)
+            pcall(function() ink = rp.call(name, "getInkLevel") or 0 end)
+            out[#out + 1] = { name = name, paper = paper, ink = ink,
+                label = (name:match("^printer_(%d+)$") and ("Printer " .. name:match("%d+"))) or ("Printer (" .. name .. ")") }
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+local function printerLabel(name)
+    for _, pr in ipairs(K.printers()) do if pr.name == name then return pr.label end end
+    return name
+end
+
+local function tellOwner(job, title, text)
+    if K.session and K.session.name == job.user and sys.wm then
+        sys.wm.notify({ title = title, text = text, buttons = { { "Print queue", function() K.launchApp("printq") end }, { "OK" } } })
+    end
+end
+
+-- Set a job's status; its owner hears about a problem once (not every retry).
+local function setStatus(job, status, problem)
+    if job.status == status then return end
+    job.status = status
+    if problem then tellOwner(job, "Printing paused", status .. ": " .. printerLabel(job.printer) .. " is waiting to print " .. job.title .. ".") end
+    if sys.desktop then sys.desktop.refreshTray() end
+end
+
+local pumping = false
+local function pump()
+    pumping = false
+    local job = K.printQueue[1]
+    if not job then return end
+    local rp = realG.peripheral
+    local again = 0.4
+    if rp.getType(job.printer) ~= "printer" then
+        setStatus(job, "Printer not connected", true)
+        again = 2
+    else
+        local function call(m, ...) return rp.call(job.printer, m, ...) end
+        local total = #job.pages * job.copies
+        if job.open then
+            -- a page that's been printed but couldn't come out (the tray was full)
+            if call("endPage") then job.open = false job.done = job.done + 1
+            else setStatus(job, "Output tray full", true) again = 2 end
+        elseif call("newPage") then
+            local n = job.done % #job.pages + 1
+            local lines = job.pages[n]
+            local copy = math.floor(job.done / #job.pages) + 1
+            call("setPageTitle", job.title .. (#job.pages > 1 and (" " .. n .. "/" .. #job.pages) or ""))
+            for i = 1, math.min(#lines, PAGE_H) do
+                call("setCursorPos", 1, i)
+                call("write", lines[i]:sub(1, PAGE_W))
+            end
+            setStatus(job, "Printing " .. (job.done + 1) .. " of " .. total .. (job.copies > 1 and (" (copy " .. copy .. ")") or ""))
+            if call("endPage") then job.done = job.done + 1
+            else job.open = true setStatus(job, "Output tray full", true) again = 2 end
+        else
+            local paper, ink = call("getPaperLevel") or 0, call("getInkLevel") or 0
+            setStatus(job, paper == 0 and "Out of paper" or ink == 0 and "Out of ink" or "Output tray full", true)
+            again = 2
+        end
+        if job.done >= total then
+            table.remove(K.printQueue, 1)
+            K.log("INFO", job.user .. " printed " .. job.title .. " (" .. total .. " pages) on " .. job.printer)
+            if K.session and K.session.name == job.user and sys.wm then
+                sys.wm.notify({ title = "Printed", text = job.title .. ": " .. total .. (total == 1 and " page" or " pages") .. " on " .. printerLabel(job.printer) .. "." , buttons = { { "OK" } } })
+            end
+            if sys.desktop then sys.desktop.refreshTray() end
+            again = 0.2
+        end
+    end
+    if #K.printQueue > 0 then
+        pumping = true
+        K.after(again, pump)
+    end
+end
+
+function K.submitPrint(p, job)
+    if type(job) ~= "table" or type(job.pages) ~= "table" or #job.pages == 0 then return nil, "Nothing to print" end
+    if type(job.printer) ~= "string" or realG.peripheral.getType(job.printer) ~= "printer" then return nil, "That printer isn't connected" end
+    local pages = {}
+    for i, pg in ipairs(job.pages) do
+        if i > 500 then break end
+        local lines = {}
+        if type(pg) == "table" then
+            for j = 1, math.min(#pg, PAGE_H) do lines[j] = tostring(pg[j]):sub(1, PAGE_W) end
+        end
+        pages[#pages + 1] = lines
+    end
+    local entry = {
+        id = nextJob, user = p.user, printer = job.printer, pages = pages, done = 0, status = "Waiting",
+        title = (type(job.title) == "string" and job.title ~= "") and job.title:sub(1, 40) or "Document",
+        copies = math.max(1, math.min(99, math.floor(tonumber(job.copies) or 1))),
+    }
+    nextJob = nextJob + 1
+    K.printQueue[#K.printQueue + 1] = entry
+    if sys.desktop then sys.desktop.refreshTray() end
+    if not pumping then pumping = true K.after(0.1, pump) end
+    return entry.id
+end
+
+function K.printJobs()
+    local out = {}
+    for _, j in ipairs(K.printQueue) do
+        out[#out + 1] = { id = j.id, user = j.user, title = j.title, printer = j.printer, printerLabel = printerLabel(j.printer),
+            status = j.status, done = j.done, total = #j.pages * j.copies }
+    end
+    return out
+end
+
+-- Anyone can cancel their own jobs; administrators can cancel anyone's.
+function K.cancelPrint(p, id)
+    for i, j in ipairs(K.printQueue) do
+        if j.id == id then
+            if j.user ~= p.user and not (p.admin or p.system) then return false, "That's someone else's" end
+            table.remove(K.printQueue, i)
+            if j.open then pcall(realG.peripheral.call, j.printer, "endPage") end
+            K.log("INFO", p.user .. " cancelled printing " .. j.title)
+            if sys.desktop then sys.desktop.refreshTray() end
+            return true
+        end
+    end
+    return false, "That job has finished"
 end
 
 ------------------------------------------------------------------ what's new
@@ -1561,6 +1864,7 @@ function K.endSession()
     sys.wm.toast = nil
     K.session = nil
     sys.wm.log, sys.wm.unread = {}, 0
+    K.coreOpen = false -- Phoenix OS files lock again for the next person
     if wasGuest then K.wipeGuest() end
 end
 
@@ -1587,16 +1891,22 @@ local function doPending()
         if action == "reboot" then orig.os.reboot() else orig.os.shutdown() end
     elseif action == "wipe" then
         K.endSession()
-        sys.wm.splash("Wiping...")
+        sys.wm.splash(K.wipeRemove and "Removing Phoenix OS..." or "Wiping...")
         privileged(function()
             -- same as recovery's wipe (/system/wipe.lua): the update branch is kept
             local updateCfg
-            if orig.fs.exists("/etc/update.cfg") then
+            if not K.wipeRemove and orig.fs.exists("/etc/update.cfg") then
                 local f = orig.fs.open("/etc/update.cfg", "r")
                 updateCfg = f.readAll()
                 f.close()
             end
-            for _, path in ipairs({ "/etc", "/opt", "/tmp" }) do
+            local paths = { "/etc", "/opt", "/tmp" }
+            if K.wipeRemove then
+                for _, p in ipairs({ "/system", "/lib", "/apps", "/startup.lua" }) do paths[#paths + 1] = p end
+                settings.unset("shell.allow_disk_startup")
+                pcall(settings.save, "/.settings")
+            end
+            for _, path in ipairs(paths) do
                 if orig.fs.exists(path) then orig.fs.delete(path) end
             end
             if not K.wipeKeep and orig.fs.exists("/usr") then orig.fs.delete("/usr") end

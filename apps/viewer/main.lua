@@ -1,10 +1,10 @@
--- Text Viewer: read a file without being able to change it.
--- File > Edit opens it in the Editor.
+-- Text Viewer: read a file without being able to change it. Lua files are shown as
+-- code (colours and line numbers). Edit opens it in the Editor; Run runs a Lua file.
 local ui = require("ui")
 local t = term.current()
 local form = ui.form(t)
 local path = ...
-local area
+local area, layout
 
 local function load(p)
     if p:sub(1, 1) ~= "/" then p = shell.resolve(p) end
@@ -22,6 +22,7 @@ local function load(p)
     f.close()
     path = p
     phoenix.window.setTitle(fs.getName(p) .. " - Text Viewer")
+    if layout then layout() end
     return true
 end
 
@@ -37,12 +38,26 @@ local function edit()
     form.done = true
 end
 
-local function layout()
+local function isLua() return path ~= nil and path:lower():match("%.lua$") ~= nil end
+
+local function run()
+    if not isLua() then return end
+    local ok, err = phoenix.run(path)
+    if not ok then ui.message(t, "Text Viewer", tostring(err)) end
+end
+
+local function printIt()
+    if not path then return end
+    require("printing").text(t, fs.getName(path), area:getText())
+end
+
+layout = function()
     local w, h = t.getSize()
     local keep = area
     form:clear()
     area = form:add(ui.textarea({ x = 1, y = 2, w = w, h = h - 2, readonly = true, bg = colors.white }))
     if keep then area.lines, area.sx, area.sy = keep.lines, keep.sx, keep.sy end
+    require("codeview").attach(area, isLua)
     form:add({
         x = 1, y = h, w = w, h = 1, hit = function() return false end,
         draw = function(_, tt)
@@ -57,16 +72,24 @@ local function layout()
         { "File", {
             { "Open...", open, key = "Ctrl+O" },
             { "Edit", edit, key = "Ctrl+E" },
+            { "Print...", printIt, key = "Ctrl+P" },
             { "-" },
             { "Close", function() form.done = true end },
         } },
     } }))
+    -- quick buttons on the menu bar: Edit always, Run for Lua files
+    local bx = w - 6
+    form:add(ui.button({ x = bx, y = 1, w = 6, text = "Edit", bg = colors.white, focusable = false, onClick = edit }))
+    if isLua() then
+        form:add(ui.button({ x = bx - 6, y = 1, w = 5, text = "Run", bg = colors.white, focusable = false, onClick = run }))
+    end
     form:setFocus(area)
 end
 
 form.onShortcut = function(k)
     if k == keys.o then open() return true end
     if k == keys.e then edit() return true end
+    if k == keys.p then printIt() return true end
 end
 form.onResize = layout
 

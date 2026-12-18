@@ -232,8 +232,11 @@ end
 -- one app as a card: icon, name, one line about it, badge (or what's going on with it)
 local function card(x, y, cw, app)
     mfill(x, y, cw, 3, colors.lightGray)
-    micon(x + 1, y, iconOf(app), colors.lightGray)
-    local tx, room = x + 5, cw - 5
+    local icon = iconOf(app)
+    micon(x + 1, y, icon, colors.lightGray)
+    -- a column of space between the icon and the words, and one at the right edge
+    local tx = x + #icon[1][1] + 2
+    local room = cw - (tx - x) - 1
     mwrite(tx, y, ui.fit(app.name, room), colors.black, colors.lightGray)
     mwrite(tx, y + 1, ui.fit(app.summary or "", room), colors.gray, colors.lightGray)
     local b = BADGES[app.badge or ""]
@@ -245,7 +248,7 @@ local function card(x, y, cw, app)
 end
 
 local function grid(x, y, w, list)
-    local cols = math.max(1, math.floor((w + 1) / 19))
+    local cols = math.max(1, math.floor((w + 1) / 20))
     local cw = math.floor((w - (cols - 1)) / cols)
     for i, app in ipairs(list) do
         local cx = x + ((i - 1) % cols) * (cw + 1)

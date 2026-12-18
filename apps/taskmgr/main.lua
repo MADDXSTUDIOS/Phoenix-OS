@@ -10,7 +10,7 @@ local function refresh()
     pids = {}
     for _, p in ipairs(phoenix.proc.list()) do
         local cpu = p.cpu >= 1000 and ("%.1fs"):format(p.cpu / 1000) or (p.cpu .. "ms")
-        items[#items + 1] = (" %-4d %-16s %-10s %7s"):format(p.pid, (p.window or p.name):sub(1, 16), p.user:sub(1, 10), cpu)
+        items[#items + 1] = (" %-4d %-16s %-10s %7s"):format(p.pid, (p.name or p.window):sub(1, 16), p.user:sub(1, 10), cpu)
         pids[#pids + 1] = p.pid
     end
     list:setItems(items, true)

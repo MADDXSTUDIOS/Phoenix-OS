@@ -44,6 +44,7 @@ function builtins.help()
     print(" install <code|link> <name>  add a program")
     print(" uninstall <name>  remove a program")
     print(" tools           Shell tools from the Ember Store")
+    print(" print <file>    print a text file")
     print(" wipe            delete every account, setting and app")
     print(" lock, logoff, reboot, shutdown")
     print(" exit            close this window")
@@ -168,17 +169,66 @@ end
 
 function builtins.whatsnew() phoenix.launch("whatsnew") end
 
+-- seal [on|off]: the lock on Phoenix OS's own files. Deliberately not in 'help': it's
+-- explained, with the warnings, on the help pages on the website.
+function builtins.seal(arg)
+    if arg == "on" then
+        phoenix.seal.set(true)
+        print("Sealed.")
+    elseif arg == "off" then
+        if not needAdmin("unseal") then return end
+        write("Administrator password: ")
+        local ok, err = phoenix.seal.set(false, read("\7") or "")
+        if ok then
+            term.setTextColor(colors.orange)
+            print("Unsealed until restart or sign-out. 'seal on' seals again.")
+        else
+            printError(err)
+        end
+    else
+        print(phoenix.seal.get() and "Sealed." or "Unsealed.")
+    end
+end
+
+-- print <file> [copies]: print a text file on the printer used last (or the first one)
+function builtins.print(file, copies)
+    if not file then print("Usage: print <file> [copies]") return end
+    local path = shell.resolve(file)
+    if not fs.exists(path) or fs.isDir(path) then printError("No such file: " .. file) return end
+    local printers = phoenix.printing.printers()
+    if #printers == 0 then printError("No printer is connected") return end
+    local want, pick = phoenix.settings.get("print.printer"), printers[1]
+    for _, pr in ipairs(printers) do if pr.name == want then pick = pr end end
+    local f = fs.open(path, "r")
+    local text = f.readAll() or ""
+    f.close()
+    local pages = require("printing").layout(text)
+    local id, err = phoenix.printing.submit({ printer = pick.name, title = fs.getName(path), pages = pages, copies = tonumber(copies) or 1 })
+    if not id then printError(err) return end
+    print(("Printing %s on %s: %d page%s."):format(fs.getName(path), pick.label, #pages, #pages == 1 and "" or "s"))
+end
+
 -- Wipe: every account, setting and Store app goes, and everyone's files unless kept.
 -- Needs an administrator, their password again, and WIPE typed out.
 function builtins.wipe()
     if not needAdmin("wipe Phoenix OS") then return end
     term.setTextColor(colors.orange)
     print("Wipe Phoenix OS")
-    term.setTextColor(colors.lightGray)
-    print("Deletes every account and setting, and every app from the Ember Store. Phoenix OS then starts again from first-run setup.")
     term.setTextColor(colors.white)
-    write("Keep everyone's files (documents and so on)? (y/n) ")
+    print("What do you want to do?")
+    term.setTextColor(colors.yellow)
+    print(" 1  Start again: Phoenix OS stays, and starts again from first-run setup")
+    print(" 2  Remove Phoenix OS: back to plain CraftOS")
+    term.setTextColor(colors.white)
+    write("Type 1 or 2: ")
+    local choice = (read() or ""):match("^%s*([12])")
+    if not choice then print("Nothing was wiped.") return end
+    local remove = choice == "2"
+    write("Keep everyone's files? (y/n) ")
     local keep = (read() or ""):lower():sub(1, 1) == "y"
+    term.setTextColor(colors.lightGray)
+    print(remove and "Every account, setting and app is deleted, and Phoenix OS itself is removed."
+        or "Every account, setting and app from the Ember Store is deleted.")
     if keep then
         print("Files are kept. Make an account with the same name again to get its files back.")
     else
@@ -191,7 +241,7 @@ function builtins.wipe()
     write("Type WIPE to go ahead: ")
     if (read() or "") ~= "WIPE" then print("Nothing was wiped.") return end
     write("Administrator password: ")
-    local ok, err = phoenix.power.wipe(read("\7") or "", keep)
+    local ok, err = phoenix.power.wipe(read("\7") or "", keep, remove)
     if not ok then printError(err) print("Nothing was wiped.") end
 end
 

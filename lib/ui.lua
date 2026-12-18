@@ -188,7 +188,8 @@ function Input:click(_, x)
 end
 function Input:set(v) self.value = v or ""; self.pos = #self.value; self.scroll = 0; self.selected = false end
 
--- List: { x, y, w, h, items, sel, onSelect, onOpen }. Items are strings or { text =, fg = }.
+-- List: { x, y, w, h, items, sel, onSelect, onOpen }. Items are strings or
+-- { text =, fg =, icon = "c", iconFg = colour } (icon: one character drawn before text).
 local List = class(Widget)
 function ui.list(o)
     o.items, o.sel, o.top, o.focusable = o.items or {}, o.sel or 0, 1, true
@@ -217,18 +218,26 @@ function List:draw(t, form, focused)
     for i = 0, self.h - 1 do
         local idx = self.top + i
         local it = self.items[idx]
-        local text, fg, bg = "", fg0, bg0
+        local text, fg, bg, icon, iconFg = "", fg0, bg0
         if it then
-            if type(it) == "table" then text, fg = it.text, it.fg or fg0 else text = it end
+            if type(it) == "table" then text, fg, icon, iconFg = it.text, it.fg or fg0, it.icon, it.iconFg else text = it end
             if idx == self.sel then
                 bg = focused and colors.blue or colors.lightGray
                 fg = focused and colors.white or colors.black
+                if focused then iconFg = colors.white end
             end
         end
         t.setCursorPos(self.x, self.y + i)
         t.setBackgroundColour(bg)
-        t.setTextColour(fg)
-        t.write(fit(text, w))
+        if icon then
+            t.setTextColour(iconFg or fg)
+            t.write(" " .. icon)
+            t.setTextColour(fg)
+            t.write(fit(text, w - 2))
+        else
+            t.setTextColour(fg)
+            t.write(fit(text, w))
+        end
     end
     if bar then
         local thumb = math.max(1, math.floor(self.h * self.h / n + 0.5))
@@ -876,6 +885,10 @@ function ui.fileDialog(t, o)
         return out
     end
 
+    -- the same coloured icons as Files
+    local KINDS = { lua = { "\187", colors.blue }, lnk = { "\26", colors.gray }, nfp = { "\4", colors.magenta },
+        txt = { "\140", colors.lightBlue }, md = { "\140", colors.lightBlue }, log = { "\140", colors.lightBlue } }
+    local function kind(n) return KINDS[(n:match("%.([%w_]+)$") or ""):lower()] or { "\140", colors.lightGray } end
     local form = ui.form(t, { bg = colors.white })
     local side = W >= 44 and 14 or 0 -- room for the places list?
     local listX, listW = side + 1, W - side
@@ -896,7 +909,7 @@ function ui.fileDialog(t, o)
                 local p = fs.combine(dir, n)
                 if fs.isDir(p) then
                     entries[#entries + 1] = { name = n, dir = true }
-                    items[#items + 1] = { text = " \16 " .. n, fg = colors.blue }
+                    items[#items + 1] = { text = " " .. n, icon = "\143", iconFg = colors.orange }
                 elseif showAll or n:lower():match("%." .. ext .. "$") then
                     files[#files + 1] = n
                 end
@@ -904,11 +917,12 @@ function ui.fileDialog(t, o)
         end
         for _, n in ipairs(files) do
             local size = sizeOf(fs.getSize(fs.combine(dir, n)))
-            local text = "   " .. n
-            local room = list.w - 1 - #text - #size
+            local text = " " .. n
+            local room = list.w - 3 - #text - #size
             if room >= 1 then text = text .. (" "):rep(room) .. size end
+            local k = kind(n)
             entries[#entries + 1] = { name = n }
-            items[#items + 1] = { text = text }
+            items[#items + 1] = { text = text, icon = k[1], iconFg = k[2] }
         end
         if #entries == 0 then items[1] = { text = "   (nothing here)", fg = colors.gray } end
         list:setItems(items)
@@ -966,21 +980,35 @@ function ui.fileDialog(t, o)
         t.setTextColour(colors.black)
         t.setCursorPos(1, 2)
         t.write((" "):rep(W))
-        local shownDir = dir
-        if shownDir:sub(1, #home) == home and #home > 1 then shownDir = "~" .. shownDir:sub(#home + 1) end
+        -- where you are, like Files' address bar: "Home \16 documents"
+        local shownDir = dir == "/" and "Computer" or ("Computer" .. dir:gsub("/", " \16 "))
+        if dir == home or dir:sub(1, #home + 1) == home .. "/" then shownDir = "Home" .. dir:sub(#home + 1):gsub("/", " \16 ") end
         local px = side > 0 and 5 or 14
+        if #shownDir > W - px then shownDir = "\171" .. shownDir:sub(#shownDir - (W - px) + 2) end
         t.setCursorPos(px, 2)
         t.write(fit(shownDir, W - px))
+        -- the places pane's edge, and the header over the files
+        t.setBackgroundColour(colors.white)
+        t.setTextColour(colors.lightGray)
+        for y = 3, H - 3 do if side > 0 then t.setCursorPos(side, y) t.write("\149") end end
+        t.setTextColour(colors.gray)
+        t.setCursorPos(listX, 3)
+        t.write(fit("   Name", W - listX - 4))
+        t.setCursorPos(W - 4, 3)
+        t.write("Size")
     end
     form:add(ui.button({ x = 1, y = 2, w = 3, text = "\24", focusable = false,
         onClick = function() if dir ~= "/" then go("/" .. fs.getDir(dir)) end end }))
-    local listTop, listBottom = 3, H - 3
+    local listTop, listBottom = 4, H - 3
     if side > 0 then
-        placeList = form:add(ui.list({ x = 1, y = listTop, w = side - 1, h = listBottom - listTop + 1,
-            bg = colors.lightGray, items = {} }))
+        placeList = form:add(ui.list({ x = 1, y = 3, w = side - 1, h = listBottom - 2, items = {} }))
+        placeList.focusable = false
         local pl = places()
         local items = {}
-        for _, p in ipairs(pl) do items[#items + 1] = " " .. p[1] end
+        for _, p in ipairs(pl) do
+            local drive = p[2] == "/" or p[2]:match("^/disk")
+            items[#items + 1] = { text = " " .. p[1], icon = drive and "\140" or "\143", iconFg = drive and colors.gray or colors.orange }
+        end
         placeList:setItems(items)
         placeList.onSelect = function(_, i) if pl[i] then go(pl[i][2]) end end
     else

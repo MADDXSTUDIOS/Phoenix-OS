@@ -1,25 +1,27 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
-# version = 0.4.5-dev
-# build = 969e1763d0002056
+# version = 0.5.0-dev
+# build = e4f34aa9fd2fce5d
 # hash startup.lua 4836be490f96587e
-# hash system/boot.lua ae37dd35ca13d20c
-# hash system/desktop.lua 507bb3cf5fd3d5f5
+# hash system/boot.lua d6d106bf210e0da7
+# hash system/desktop.lua aeec16a4ec764e18
 # hash system/eula.txt 4d5af976f9264a03
-# hash system/kernel.lua ff8ad3309319d8e9
+# hash system/kernel.lua 15ae022e84072748
 # hash system/login.lua 4e3ee7220d6d42a1
 # hash system/repair.lua 6e42da2dc0b17afa
 # hash system/shelllib.lua 0d4765e408c9e2ea
 # hash system/theme.lua 67c500cc154dae34
 # hash system/users.lua e0846229fa92a771
 # hash system/wallpaper.lua 50d47cb7d4298f86
-# hash system/whatsnew.txt 77b7d26fa95d22ca
-# hash system/wipe.lua c32320cbec8c59c4
-# hash system/wm.lua b5536fabfeddeb48
+# hash system/whatsnew.txt 4782702b05b8f26e
+# hash system/wipe.lua 955bff3a2ec44a84
+# hash system/wm.lua 5cf00af20aa7d1d5
+# hash lib/codeview.lua 3b7a010fde0d5f82
 # hash lib/icons.lua b48491b164ee5bd1
 # hash lib/installer.lua dd6c891959c8080f
+# hash lib/printing.lua 7be82f0c18e6c599
 # hash lib/sha256.lua 8f14e52c9a86176f
 # hash lib/trash.lua a8b47d347984d557
-# hash lib/ui.lua 5ead25dc9696f80c
+# hash lib/ui.lua f512bf8589870361
 # hash lib/update.lua 84cf8424a45fe9bd
 # hash apps/addprog/app.cfg 06a9df36e107a9e1
 # hash apps/addprog/main.lua 091dba9a7b591ecc
@@ -28,25 +30,29 @@
 # hash apps/calc/app.cfg 0abfd458b7b0344c
 # hash apps/calc/main.lua 7d68ced7f7400487
 # hash apps/editor/app.cfg 8647fe9479cd2632
-# hash apps/editor/main.lua a426e241054f9a3a
+# hash apps/editor/main.lua 7e2d2c14f05d8a47
 # hash apps/events/app.cfg 12a1f7ce8596f822
-# hash apps/events/main.lua c1adbfb77f090dbc
-# hash apps/files/app.cfg 1ed9522b84ce59cf
-# hash apps/files/main.lua 1fff7ff220562510
+# hash apps/events/main.lua 36065bb1bd3c3516
+# hash apps/files/app.cfg b83da88959e7d55e
+# hash apps/files/main.lua 3c3f208fecfda5e7
+# hash apps/help/app.cfg 38fb135b6cbb54bb
+# hash apps/help/main.lua 0e5afd84a2f6da0b
 # hash apps/iconpick/app.cfg 5767ffdbb373b38d
 # hash apps/iconpick/main.lua aa646cbe634fe9ab
 # hash apps/notes/app.cfg e66314b68248ee75
 # hash apps/notes/main.lua 3033edd767b4a12f
+# hash apps/printq/app.cfg 9f3b579eb3fc82d7
+# hash apps/printq/main.lua 751824d15fffe645
 # hash apps/settings/app.cfg e4527f49be32838b
 # hash apps/settings/main.lua 1a9a74a94df75a23
 # hash apps/shell/app.cfg a52a6d224bf90e66
-# hash apps/shell/main.lua 84b00bb28c452225
+# hash apps/shell/main.lua 47f37cc8a2889ad6
 # hash apps/store/app.cfg 9070483d9b157f26
-# hash apps/store/main.lua 4d4e7d329ce955e8
+# hash apps/store/main.lua 2563cfbdf5ad6392
 # hash apps/taskmgr/app.cfg 2b9543c0e4a432df
-# hash apps/taskmgr/main.lua 7c8968d71078b1de
+# hash apps/taskmgr/main.lua e17d012f1a287378
 # hash apps/viewer/app.cfg 4e0ea0376ff357d1
-# hash apps/viewer/main.lua 57ac9a7cce2317eb
+# hash apps/viewer/main.lua a81315894405b9d1
 # hash apps/whatsnew/app.cfg 212115410a3ca28b
 # hash apps/whatsnew/main.lua 06ac4b8aa3ed6100
 startup.lua
@@ -63,8 +69,10 @@ system/wallpaper.lua
 system/whatsnew.txt
 system/wipe.lua
 system/wm.lua
+lib/codeview.lua
 lib/icons.lua
 lib/installer.lua
+lib/printing.lua
 lib/sha256.lua
 lib/trash.lua
 lib/ui.lua
@@ -81,10 +89,14 @@ apps/events/app.cfg
 apps/events/main.lua
 apps/files/app.cfg
 apps/files/main.lua
+apps/help/app.cfg
+apps/help/main.lua
 apps/iconpick/app.cfg
 apps/iconpick/main.lua
 apps/notes/app.cfg
 apps/notes/main.lua
+apps/printq/app.cfg
+apps/printq/main.lua
 apps/settings/app.cfg
 apps/settings/main.lua
 apps/shell/app.cfg

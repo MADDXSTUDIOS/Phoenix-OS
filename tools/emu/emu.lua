@@ -490,6 +490,70 @@ return function(py, cfg)
         end, methods = methods, drive = d }
     end
     if cfg.drives then for side in pairs(cfg.drives) do newDrive(side) end end
+    -- printers: cfg.printers = { side = { paper =, ink =, out = how many pages fit in the tray } }
+    -- E.setPrinter(side, { paper =, ink =, take = true }) refills it or empties the tray;
+    -- E.printed(side) lists the pages that came out, as { title = , text = "line\nline" }.
+    local function newPrinter(side, o)
+        local d = { paper = o.paper or 64, ink = o.ink or 64, cap = o.out or 13, out = {}, page = nil, cx = 1, cy = 1 }
+        local t = {}
+        function t.getPaperLevel() return d.paper end
+        function t.getInkLevel() return d.ink end
+        function t.getPageSize() return 25, 21 end
+        function t.newPage()
+            if d.paper <= 0 or d.ink <= 0 then return false end
+            d.paper, d.ink = d.paper - 1, d.ink - 1
+            local lines = {}
+            for i = 1, 21 do lines[i] = (" "):rep(25) end
+            d.page, d.cx, d.cy = { title = "", lines = lines }, 1, 1
+            return true
+        end
+        function t.endPage()
+            if not d.page then error("Page not started", 2) end
+            if #d.out >= d.cap then return false end
+            local lines = {}
+            for i, l in ipairs(d.page.lines) do lines[i] = (l:gsub("%s+$", "")) end
+            while #lines > 0 and lines[#lines] == "" do lines[#lines] = nil end
+            d.out[#d.out + 1] = { title = d.page.title, text = table.concat(lines, "\n") }
+            d.page = nil
+            return true
+        end
+        function t.setPageTitle(title) if not d.page then error("Page not started", 2) end d.page.title = tostring(title or "") end
+        function t.setCursorPos(x, y) if not d.page then error("Page not started", 2) end d.cx, d.cy = x, y end
+        function t.getCursorPos() return d.cx, d.cy end
+        function t.write(text)
+            if not d.page then error("Page not started", 2) end
+            text = tostring(text)
+            local l = d.page.lines[d.cy]
+            if not l then return end
+            for i = 1, #text do
+                local x = d.cx + i - 1
+                if x >= 1 and x <= 25 then l = l:sub(1, x - 1) .. text:sub(i, i) .. l:sub(x + 1) end
+            end
+            d.page.lines[d.cy] = l
+            d.cx = d.cx + #text
+        end
+        local methods = {}
+        for k in pairs(t) do methods[#methods + 1] = k end
+        periphs[side] = { type = "printer", call = function(method, ...)
+            local f = t[method]
+            if not f then error("No such method " .. tostring(method), 2) end
+            return f(...)
+        end, methods = methods, printer = d }
+    end
+    if cfg.printers then for side, o in pairs(cfg.printers) do newPrinter(side, o) end end
+    function E.setPrinter(side, o)
+        local d = periphs[side].printer
+        if o.paper then d.paper = o.paper end
+        if o.ink then d.ink = o.ink end
+        if o.take then d.taken = d.taken or {} for _, pg in ipairs(d.out) do d.taken[#d.taken + 1] = pg end d.out = {} end
+    end
+    function E.printed(side)
+        local d = periphs[side].printer
+        local all = {}
+        for _, pg in ipairs(d.taken or {}) do all[#all + 1] = pg end
+        for _, pg in ipairs(d.out) do all[#all + 1] = pg end
+        return all
+    end
     function E.setDisk(side, info)
         local p = periphs[side]
         if not p or not p.drive then error("no drive on " .. tostring(side)) end
