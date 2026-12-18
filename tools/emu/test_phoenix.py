@@ -1543,6 +1543,8 @@ def main():
     wn = os.path.join(shop, "system", "whatsnew.txt")
     notes = open(wn).read()
     with open(wn, "w") as f:
+        # (the installed notes only cover the newest version: add a few older ones to test with)
+        notes = notes + "\n## 0.4.0\n- Older notes.\n\n## 0.3.2\n- Already seen.\n"
         f.write(notes.replace("# id = ", "# id = test-") )
     # pretend aaron last saw the 0.3.2 notes: he gets every version since, and nothing older
     acfg = os.path.join(shop, "usr", "aaron", ".config", "phoenix.cfg")

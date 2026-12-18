@@ -99,13 +99,6 @@ local function setOnDesktop(id, on)
     setIdList("desktop.hide", hide)
 end
 
-local function isRunning(id)
-    for _, p in pairs(sys.kernel.procs) do
-        if p.app == id and p.win then return true end
-    end
-    return false
-end
-
 -- Icon colours against a background: "_" shows the background through, and any
 -- part the same colour as the background is swapped for one that stands out
 -- (a grey bin on a grey desktop would vanish otherwise).

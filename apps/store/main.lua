@@ -168,8 +168,6 @@ local function button(x, y, text, primary)
     return { x1 = x, x2 = x + #label - 1, y = y }
 end
 
-local function inside(b, x, y) return b and y == b.y and x >= b.x1 and x <= b.x2 end
-
 -- Everything below draws in the Ubuntu App Center style: a header with search, a
 -- sidebar of sections (folded away on narrow windows), and the main area with a
 -- featured banner and cards, or an app's page.
