@@ -28,6 +28,14 @@ local function fit(s, w)
 end
 ui.fit = fit
 
+-- Like fit, but a long path loses its start, not its end: "...rs/aaron/notes.txt".
+function ui.fitPath(s, w)
+    s = tostring(s)
+    if w <= 0 then return "" end
+    if #s > w then s = (w > 3 and "..." or "") .. s:sub(#s - w + (w > 3 and 4 or 1)) end
+    return s .. (" "):rep(w - #s)
+end
+
 -- Word-wrap text to a width. Returns a list of lines.
 function ui.wrap(text, width)
     local lines = {}

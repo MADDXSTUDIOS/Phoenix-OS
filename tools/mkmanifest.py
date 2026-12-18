@@ -9,6 +9,7 @@ Each file also gets a "# hash <path> <fingerprint>" line, so the updater only
 downloads files that changed (and checks each download). Older updaters read
 lines starting with # as comments, so they still work.
 """
+import datetime
 import hashlib
 import os
 import re
@@ -33,7 +34,8 @@ with open(os.path.join(REPO, "system", "boot.lua")) as f:
 
 with open(os.path.join(REPO, "manifest.txt"), "w") as f:
     f.write("# Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py\n")
-    f.write(f"# version = {version}\n# build = {digest.hexdigest()[:16]}\n")
+    built = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    f.write(f"# version = {version}\n# build = {digest.hexdigest()[:16]}\n# date = {built}\n")
     f.write("\n".join(hashes) + "\n")
     f.write("\n".join(files) + "\n")
 print(f"{len(files)} files, version {version}, build {digest.hexdigest()[:16]}")

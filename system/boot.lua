@@ -59,6 +59,8 @@ local function adminCheck()
     print("Phoenix OS recovery")
     term.setTextColour(colors.lightGray)
     print("An administrator has to sign in to use recovery.")
+    print("Pressed F8 by mistake? Leave the name empty and")
+    print("press Enter to carry on into Phoenix OS.")
     term.setTextColour(colors.white)
     if TOUCH and mobile.openKeyboard then pcall(mobile.openKeyboard, true) end
     -- Ctrl+T mustn't be a way round this: read with terminate ignored
@@ -68,6 +70,7 @@ local function adminCheck()
     for _ = 1, 3 do
         write("Administrator: ")
         local name = (read() or ""):lower():gsub("%s", "")
+        if name == "" then break end -- carry on into Phoenix
         write("Password: ")
         local pass = read("\7") or ""
         local u = users.verify(name, pass)

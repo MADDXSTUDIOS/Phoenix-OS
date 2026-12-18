@@ -79,6 +79,10 @@ local function backdrop(form, W, H, extra)
         t.setTextColour(theme.desktopText)
         t.setCursorPos(W - #host, 1)
         t.write(host)
+        local ver = "Phoenix OS " .. sys.edition .. " " .. sys.version
+        t.setTextColour(colors.lightGray)
+        t.setCursorPos(W - #ver, 2)
+        t.write(ver)
         if extra then extra(t) end
     end
     form:add(ui.button({ x = W - 9, y = H, text = "Restart", bg = colors.gray, fg = colors.white,

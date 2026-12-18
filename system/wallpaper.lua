@@ -261,26 +261,40 @@ pictures.signin = function(x, y, w, h)
     -- small lettering isn't smeared across two characters
     local left = floor((w - (ew + gap + textW)) / 4) * 2
     local top = floor((h - eh - (mini and 5 or 8)) / 3) * 3
-    local ex, ey = floor((x - left) / es), floor((y - top) / es)
-    if ex >= 0 and ex < #emblem[1] and ey >= 0 and ey < #emblem then
-        local c = emblem[ey + 1]:sub(ex + 1, ex + 1)
-        if c ~= "." then return c end
-    end
     local tx, ty = left + ew + gap, top + floor((eh - textH) / 2)
     tx = tx + tx % 2
-    if y >= ty and y < ty + textH and x >= tx and x < tx + textW then
-        local col = floor((x - tx) / ts)
-        local n = floor(col / 5) + 1
-        local glyph = FONT[NAME:sub(n, n)]
-        local gx, gy = col % 5, floor((y - ty) / ts)
-        if glyph and gx < 4 and glyph[gy + 1]:sub(gx + 1, gx + 1) == "1" then return n > 8 and "1" or "0" end
+    -- the emblem or a letter at this pixel, if any
+    local function logo(px, py)
+        local ex, ey = floor((px - left) / es), floor((py - top) / es)
+        if ex >= 0 and ex < #emblem[1] and ey >= 0 and ey < #emblem then
+            local c = emblem[ey + 1]:sub(ex + 1, ex + 1)
+            if c ~= "." then return c end
+        end
+        if py >= ty and py < ty + textH and px >= tx and px < tx + textW then
+            local col = floor((px - tx) / ts)
+            local n = floor(col / 5) + 1
+            local glyph = FONT[NAME:sub(n, n)]
+            local gx, gy = col % 5, floor((py - ty) / ts)
+            if glyph and gx < 4 and glyph[gy + 1]:sub(gx + 1, gx + 1) == "1" then return n > 8 and "1" or "0" end
+        end
     end
+    local c = logo(x, y)
+    if c then return c end
     local u = x / w
     local c1 = top - h * (0.10 - 0.05 * sin(u * 2.6 + 0.4))
     local c2 = top - h * (0.05 - 0.04 * sin(u * 2.2 + 0.9))
-    if abs(y - c1) < 0.8 then return "3" end
-    if abs(y - c2) < 0.8 then return "9" end
-    return "b"
+    local swoosh = (abs(y - c1) < 0.8 and "3") or (abs(y - c2) < 0.8 and "9") or nil
+    if not swoosh then return "b" end
+    -- The logo sits on top of the swooshes. A character can only show two colours, so
+    -- where a swoosh runs through a character that has part of the logo in it, the
+    -- swoosh steps behind (that bit is left blue) rather than knock a letter out.
+    local cx, cy = x - x % 2, y - y % 3
+    for py = cy, cy + 2 do
+        for px = cx, cx + 1 do
+            if logo(px, py) then return "b" end
+        end
+    end
+    return swoosh
 end
 
 WP.list = {

@@ -247,14 +247,21 @@ local function build()
             place({ key = "app:" .. app.id, name = label, icon = appIcon(app, isBig), app = app.id })
         end
     end
-    -- shortcuts the user has put on their desktop (/usr/<name>/desktop/*.lnk)
+    -- everything in the user's Desktop folder (/usr/<name>/desktop): shortcuts, and
+    -- plain files and folders too, like Windows
     local s = K.session
     local folder = s and ("/usr/" .. s.name .. "/desktop")
     if folder and fs.isDir(folder) then
         local names = fs.list(folder)
         table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        D.folderSeen = folder .. "|" .. table.concat(names, "|")
         for _, file in ipairs(names) do
-            if file:match("%.lnk$") then
+            if not file:match("%.lnk$") then
+                local path = folder .. "/" .. file
+                local dir = fs.isDir(path)
+                local icon = dir and (isBig and FOLDER_BIG or FOLDER_ICON) or (isBig and DOC_BIG or DOC_ICON)
+                place({ key = "file:" .. path, name = file, icon = icon, file = path })
+            elseif file:match("%.lnk$") then
                 local path = folder .. "/" .. file
                 local link = K.readShortcut(path)
                 local icon = isBig and DOC_BIG or DOC_ICON
@@ -319,9 +326,10 @@ end
 -- Little status icons next to the clock: network (a modem is attached) and sound
 -- (a speaker is attached). White when there, grey when not. Click one for details.
 local function scanTray()
-    local modems, speakers = {}, {}
+    local modems, speakers, printers = {}, {}, 0
     for _, side in ipairs(peripheral.getNames()) do
         local kind = peripheral.getType(side)
+        if kind == "printer" then printers = printers + 1 end
         if kind == "modem" then
             local wireless = false
             pcall(function() wireless = peripheral.call(side, "isWireless") end)
@@ -335,11 +343,12 @@ local function scanTray()
         { id = "net", char = "\29", on = #modems > 0, modems = modems },
         { id = "sound", char = "\14", on = #speakers > 0, speakers = speakers },
     }
-    -- something's printing (or waiting to): orange if it's stuck, e.g. out of paper
+    -- a printer (on a side or a cable network): grey when idle, white while printing,
+    -- orange if a job is stuck (out of paper or ink). Click it for the print queue.
     local queue = sys.kernel.printQueue or {}
-    if #queue > 0 then
-        local stuck = queue[1].status and not queue[1].status:match("^Printing") and queue[1].status ~= "Waiting"
-        table.insert(D.tray, 2, { id = "print", char = "\20", on = true, stuck = stuck })
+    if #queue > 0 or printers > 0 then
+        local stuck = #queue > 0 and queue[1].status and not queue[1].status:match("^Printing") and queue[1].status ~= "Waiting"
+        table.insert(D.tray, 2, { id = "print", char = "\20", on = #queue > 0, stuck = stuck })
     end
 end
 
@@ -929,10 +938,22 @@ local function openIcon(icon)
     local K = sys.kernel
     if icon.app then
         K.launchApp(icon.app)
-    elseif icon.shortcut then
-        local ok, err = K.openFile(icon.shortcut)
-        if not ok then sys.wm.alert("Shortcut", tostring(err)) end
+    elseif icon.shortcut or icon.file then
+        local ok, err = K.openFile(icon.shortcut or icon.file)
+        if not ok then sys.wm.alert(icon.file and "Desktop" or "Shortcut", tostring(err)) end
     end
+end
+
+-- Something landed in or left the Desktop folder: show it straight away.
+function D.checkFolder()
+    local s = sys.kernel.session
+    if not s then return end
+    local folder = "/usr/" .. s.name .. "/desktop"
+    local ok, names = pcall(fs.list, folder)
+    if not ok then names = {} end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    local now = folder .. "|" .. table.concat(names, "|")
+    if now ~= D.folderSeen then D.refresh() end
 end
 
 ------------------------------------------------------------------ dragging icons
@@ -998,6 +1019,11 @@ function D.click(button, x, y)
                     D.selected = nil
                     D.refresh()
                 end },
+            })
+        elseif hit and hit.file then
+            popupMenu(x, y, {
+                { text = "Open", action = function() openIcon(hit) end },
+                { text = "Show in Files", action = function() K.launchApp("files", { "/usr/" .. K.session.name .. "/desktop", n = 1 }) end },
             })
         elseif hit and hit.app and not K.apps[hit.app].hidden then
             appMenu(x, y, hit.app)

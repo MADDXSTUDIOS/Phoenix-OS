@@ -65,7 +65,7 @@ layout = function()
             tt.setCursorPos(1, h)
             tt.setBackgroundColor(colors.lightGray)
             tt.setTextColor(colors.gray)
-            tt.write(ui.fit(" " .. (path or "No file open"), w - #info) .. info)
+            tt.write((" " .. ui.fitPath(path or "No file open", w - #info - 1)) .. info)
         end,
     })
     form:add(ui.menubar({ x = 1, y = 1, w = w, menus = {

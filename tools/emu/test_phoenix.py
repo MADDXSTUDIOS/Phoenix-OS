@@ -338,6 +338,20 @@ def main():
     e.queue("key", e.E.key_code("leftAlt"), False); e.run(0.05)
     e.key("tab", settle=0.3)
     e.queue("key_up", e.E.key_code("leftAlt")); e.run(0.5)
+    # the release of Ctrl gets lost (Minecraft can swallow it): the switcher still goes
+    e.queue("key", e.E.key_code("leftCtrl"), False); e.run(0.05)
+    e.key("tab", settle=0.3)
+    check("Switch to" in text(e), "Ctrl+Tab opens the switcher")
+    e.run(2)
+    check("Switch to" not in text(e), "with no key release it switches by itself after a moment")
+    e.key("tab", settle=0.3)
+    check("Switch to" not in text(e), "and a plain Tab afterwards doesn't open it again (Ctrl isn't stuck)")
+    # a click anywhere else closes it
+    e.queue("key", e.E.key_code("leftCtrl"), False); e.run(0.05)
+    e.key("tab", settle=0.3)
+    e.click(2, 2, settle=0.3)
+    check("Switch to" not in text(e), "a click outside the switcher closes it")
+    e.queue("key_up", e.E.key_code("leftCtrl")); e.run(0.3)
 
     # ---- editor: Phoenix's own, with a File menu and Ctrl shortcuts
     def ctrl(k):
@@ -512,7 +526,7 @@ def main():
     e.double_click(p[0] + 3, p[1], settle=0.3)
     right("hello.txt")
     t = text(e)
-    check(all(w in t for w in ("Open", "Cut", "Copy", "Rename", "Create shortcut")), "right-clicking a file shows its menu")
+    check(all(w in t for w in ("Open", "Cut", "Copy", "Rename", "Add to desktop")), "right-clicking a file shows its menu")
     shot(e, "17_files_menu")
     pick("Copy")
     check("Copied hello.txt" in text(e), "Copy says what it copied")
@@ -536,9 +550,9 @@ def main():
     e.key("enter", settle=0.4)
     check(os.path.isfile(os.path.join(docs, "notes.txt")) and not os.path.exists(os.path.join(docs, "untitled.txt")), "Rename from the menu")
     right("hello.txt")
-    pick("Create shortcut")
+    pick("Add to desktop")
     lnk = os.path.join(root, "usr", "aaron", "desktop", "hello.txt.lnk")
-    check(os.path.isfile(lnk), "Create shortcut puts a .lnk on the desktop")
+    check(os.path.isfile(lnk), "Add to desktop puts a .lnk on the desktop")
     close("documents - Files")
     check("hello.tx" in text(e), "the shortcut shows on the desktop")
     shot(e, "19_desktop_shortcut")
@@ -1306,9 +1320,10 @@ def main():
     e.type("documents/beep.lua")
     e.key("enter", settle=0.8)
     vols = [(snd["method"], snd["volume"]) for snd in e.E.sounds.values()]
-    check(("playNote", 1.0) in vols, "a note at volume 2 plays at 1 with the system on 50%")
-    check(("playSound", 0.5) in vols, "a sound with no volume given plays at half")
-    check(("playAudio", 1.5) in vols, "music at volume 3 plays at 1.5")
+    # the slider is on a curve: 50% plays at a quarter of the power (sounds about half as loud)
+    check(("playNote", 0.5) in vols, "a note at volume 2 plays at 0.5 with the system on 50%")
+    check(("playSound", 0.25) in vols, "a sound with no volume given plays at a quarter")
+    check(("playAudio", 0.75) in vols, "music at volume 3 plays at 0.75")
     with open(os.path.join(loud, "usr", "aaron", ".config", "phoenix.cfg"), "w") as f:
         f.write('{ ["sound.volume"] = 50, ["sound.muted"] = true }')
     menu(e, "Sign out")

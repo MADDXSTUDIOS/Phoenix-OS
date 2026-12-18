@@ -1078,7 +1078,10 @@ end
 function K.masterVolume()
     if K.getSetting("sound.muted", false) then return 0 end
     local v = tonumber(K.getSetting("sound.volume", 100)) or 100
-    return math.max(0, math.min(100, v)) / 100
+    -- on a curve, like any volume control: ears hear loudness in proportions, so
+    -- 50% on the slider should sound about half as loud, not nearly as loud as 100%
+    local share = math.max(0, math.min(100, v)) / 100
+    return share * share
 end
 
 function K.setSetting(key, value)
@@ -1399,7 +1402,7 @@ function K.makeApi(p)
                     out[#out + 1] = {
                         side = side, colour = peripheral.call(side, "isColour"),
                         mode = (c.mode == "mirror" or c.mode == "extend") and c.mode or "off", pos = c.pos or "right",
-                        w = m and m.w, h = m and m.h,
+                        w = m and m.w, h = m and m.h, copyOf = m and m.copyOf,
                     }
                 end
             end
@@ -1496,6 +1499,16 @@ function K.makeApi(p)
         cancel = function(xfer) K.share.out[xfer] = nil end,
         stop = function() K.share.listeners[p.pid] = nil end,
     }
+    -- Settings > Updates > Check: look for app updates too, straight away.
+    function A.checkApps()
+        if not isAdmin() or not K.session then return false end
+        local s = K.session
+        K.spawn({ name = "App update check", system = true, fn = function()
+            local okS, errS = pcall(K.checkStoreUpdates, s, true)
+            if not okS then K.log("WARN", "App update check failed: " .. tostring(errS)) end
+        end })
+        return true
+    end
     -- The last background update check: { at = epoch ms, text = "Up to date" } or nil.
     function A.updateStatus()
         local c = K.lastCheck
@@ -1952,11 +1965,19 @@ function K.startSession(user)
         end)
     end
     K.log("INFO", user.name .. " signed in")
+    -- accounts made before Desktop, Documents and Downloads were made for everyone
+    privileged(function()
+        for _, d in ipairs({ "desktop", "documents", "downloads" }) do
+            local path = "/usr/" .. user.name .. "/" .. d
+            if not user.guest and orig.fs.isDir("/usr/" .. user.name) and not orig.fs.exists(path) then orig.fs.makeDir(path) end
+        end
+    end)
     sys.wm.overlay = nil
     sys.desktop.start()
     sys.wm.invalidate()
     if user.admin then
         K.after(5, K.checkForUpdate)
+        K.after(40, K.checkForUpdate) -- again shortly after: GitHub can still be serving the old list for a few minutes after a push
         K.scheduleUpdateChecks(K.session)
     end
     -- Sticky Notes come back (not for guests: theirs are wiped)
@@ -2177,7 +2198,10 @@ function K.checkForUpdate()
                 end
             end
             K.checking = false
-            if K.session == s then pcall(K.checkStoreUpdates, s) end
+            if K.session == s then
+                local okS, errS = pcall(K.checkStoreUpdates, s)
+                if not okS then K.log("WARN", "App update check failed: " .. tostring(errS)) end
+            end
             -- remember how it went (Settings > Updates shows it); failures go in the event log
             local prev = K.lastCheck and K.lastCheck.text
             K.lastCheck = { at = epoch("utc"), text = text }
@@ -2242,8 +2266,10 @@ function K.storeUpdates()
     return out
 end
 
-function K.checkStoreUpdates(s)
+function K.checkStoreUpdates(s, again)
     local found = K.storeUpdates()
+    if found == nil then K.log("WARN", "App update check: couldn't read the Ember Store list") return end
+    if again then s.offeredApps = nil end -- asked for by hand: offer again even after Later
     if not found or #found == 0 or K.session ~= s then return end
     local key = {}
     for _, a in ipairs(found) do key[#key + 1] = a.id .. "@" .. a.version end
@@ -2423,6 +2449,7 @@ function K.main()
                 local p = K.procs[pid]
                 if p then K.resume(p, "phoenix_fs") else K.fsWatchers[pid] = nil end
             end
+            if sys.desktop.checkFolder then pcall(sys.desktop.checkFolder) end
         end
         sys.wm.flush()
         K.busy = K.busy + (epoch("utc") - t0) -- for Task Manager: Phoenix's own share is busy minus programs

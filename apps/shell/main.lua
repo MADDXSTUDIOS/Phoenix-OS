@@ -205,7 +205,47 @@ function builtins.print(file, copies)
     local pages = require("printing").layout(text)
     local id, err = phoenix.printing.submit({ printer = pick.name, title = fs.getName(path), pages = pages, copies = tonumber(copies) or 1 })
     if not id then printError(err) return end
-    print(("Printing %s on %s: %d page%s."):format(fs.getName(path), pick.label, #pages, #pages == 1 and "" or "s"))
+    local n = math.max(1, math.floor(tonumber(copies) or 1))
+    print(("Printing %s on %s: %d page%s%s."):format(fs.getName(path), pick.label, #pages, #pages == 1 and "" or "s",
+        n > 1 and (", " .. n .. " copies") or ""))
+    -- say straight away if it's going to sit there waiting
+    local problem
+    if (pick.ink or 0) <= 0 then problem = "is out of ink"
+    elseif (pick.paper or 0) <= 0 then problem = "is out of paper" end
+    if not problem then
+        sleep(0.5)
+        for _, j in ipairs(phoenix.printing.jobs()) do
+            if j.id == id and j.status ~= "Waiting" and not j.status:match("^Printing") then problem = "says: " .. j.status:lower() end
+        end
+    end
+    if problem then
+        term.setTextColor(colors.yellow)
+        print("Waiting: " .. pick.label .. " " .. problem .. ". It prints once that's sorted (see Print queue).")
+        term.setTextColor(colors.white)
+    end
+end
+
+-- cd that doesn't mind capitals: "cd documents" finds Documents.
+function builtins.cd(dir)
+    if not dir then print("Usage: cd <folder>") return end
+    local path = shell.resolve(dir)
+    if not fs.isDir(path) then
+        local found = ""
+        for part in path:gmatch("[^/]+") do
+            local here = fs.combine(found, part)
+            if not fs.isDir(here) then
+                here = nil
+                local ok, names = pcall(fs.list, found == "" and "/" or found)
+                for _, name in ipairs(ok and names or {}) do
+                    if name:lower() == part:lower() and fs.isDir(fs.combine(found, name)) then here = fs.combine(found, name) break end
+                end
+            end
+            if not here then printError("Not a directory") return end
+            found = here
+        end
+        path = found
+    end
+    shell.setDir(path)
 end
 
 -- Wipe: every account, setting and Store app goes, and everyone's files unless kept.

@@ -234,4 +234,12 @@ function U.describe(m)
     return m.version .. (m.build and (" (" .. m.build:sub(1, 6) .. ")") or "")
 end
 
+-- When a build was made (UTC), for telling builds with the same version apart: "18 Dec 23:40".
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+function U.when(m)
+    local y, mo, d, hh, mm = tostring(m and m.date or ""):match("^(%d+)%-(%d+)%-(%d+)T(%d+):(%d+)")
+    if not y then return nil end
+    return tonumber(d) .. " " .. (MONTHS[tonumber(mo)] or mo) .. " " .. hh .. ":" .. mm
+end
+
 return U

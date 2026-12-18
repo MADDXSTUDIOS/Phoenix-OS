@@ -359,7 +359,19 @@ local function shortcut()
     f.write(textutils.serialize({ name = label, target = pathOf(e) }))
     f.close()
     phoenix.refreshDesktop()
-    status.text = "Shortcut to " .. e.name .. " is on your desktop."
+    status.text = e.name .. " is on your desktop."
+end
+
+-- A place from the side panel (Documents, Downloads, a floppy...) as a desktop shortcut.
+local function placeToDesktop(name, path)
+    if not fs.isDir(DESKTOP) then fs.makeDir(DESKTOP) end
+    local file = trash.freeName(DESKTOP, name .. ".lnk")
+    local f = fs.open(fs.combine(DESKTOP, file), "w")
+    if not f then ui.message(t, "Files", "Couldn't make the shortcut.") return end
+    f.write(textutils.serialize({ name = name, target = path }))
+    f.close()
+    phoenix.refreshDesktop()
+    status.text = name .. " is on your desktop."
 end
 
 -- Recycle Bin view
@@ -393,6 +405,23 @@ end
 ------------------------------------------------------------------ send to another computer
 -- File share: find nearby Phoenix computers, pick one, and wait while the person
 -- there accepts. Esc stops waiting.
+-- Print a text file straight from Files (same print box as Text Editor).
+local function printFile()
+    local e = selected()
+    if not e or e.dir then return end
+    local path = pathOf(e)
+    if fs.getSize(path) > 64 * 1024 then ui.message(t, "Print", e.name .. " is too big to print.") return end
+    local f = fs.open(path, "r")
+    if not f then ui.message(t, "Print", "Couldn't open " .. e.name .. ".") return end
+    local text = f.readAll() or ""
+    f.close()
+    if text:find("[%z\1-\8\14-\31]") then
+        ui.message(t, "Print", e.name .. " isn't a text file, so it can't be printed.")
+        return
+    end
+    require("printing").text(t, e.name, text)
+end
+
 local function sendTo()
     local e = selected()
     if not e or e.header or e.go then return end
@@ -420,7 +449,7 @@ local function sendTo()
     table.sort(order, function(a, b) return a.name:lower() < b.name:lower() end)
     local items = {}
     for i, c in ipairs(order) do
-        items[i] = { text = " " .. c.name .. (c.accepting and "" or "  (not accepting)"), fg = c.accepting and colors.black or colors.gray }
+        items[i] = { text = " " .. c.name .. "  #" .. tostring(c.id) .. (c.accepting and "" or "  (not accepting)"), fg = c.accepting and colors.black or colors.gray }
     end
     local pick = ui.choose(t, "Send " .. e.name, "Send to which computer?", items, "Send")
     if not pick then phoenix.share.stop() return end
@@ -497,9 +526,10 @@ local function menu(idx, x, y)
             { "-" },
             { "Rename", rename },
             { "Delete", delete },
-            { "Create shortcut", shortcut, disabled = dir == DESKTOP },
+            { "Add to desktop", shortcut, disabled = dir == DESKTOP },
             { "-" },
             { "Send to computer...", sendTo },
+            { "Print...", printFile, disabled = e.dir or e.name:match("%.lnk$") ~= nil },
         }
     else
         items = {
@@ -668,6 +698,18 @@ layout = function()
             onSelect = function(_, i) go(list[i][2]) end }))
         navList.focusable = false
         dragNav = navList
+        -- right-click a place: open it, or put it on the desktop (without going there first)
+        local navClick = navList.click
+        navList.click = function(self, button, mx, my)
+            if button ~= 2 then return navClick(self, button, mx, my) end
+            local place = list[self.top + (my - self.y)]
+            if not place then return end
+            local canAdd = place[2] ~= PC and place[2] ~= "::bin" and place[2] ~= DESKTOP
+            ui.contextMenu(t, mx, my, {
+                { "Open", function() go(place[2]) end },
+                { "Add to desktop", function() placeToDesktop(place[1], place[2]) end, disabled = not canAdd },
+            })
+        end
     else
         dragNav = nil
     end

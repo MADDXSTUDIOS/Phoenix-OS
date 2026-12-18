@@ -224,7 +224,7 @@ end
 ------------------------------------------------------------------ drawing
 -- Is there an extended monitor for windows to go to?
 local function extendMon()
-    for _, m in pairs(WM.mons) do if m.mode == "extend" then return m end end
+    for _, m in pairs(WM.mons) do if m.mode == "extend" and not m.copyOf then return m end end
 end
 
 -- The title bar's buttons, right to left from the close button: { kind, label }.
@@ -336,7 +336,12 @@ function WM.flush()
             prev[y] = { t, f, b }
         end
     end
-    for _, m in pairs(WM.mons) do pcall(WM.drawMonitor, m, rows, overlay) end
+    for _, m in pairs(WM.mons) do if not m.copyOf then pcall(WM.drawMonitor, m, rows, overlay) end end
+    -- a second monitor extended on the same side shows what the first one does
+    for _, m in pairs(WM.mons) do
+        local src = m.copyOf and WM.mons[m.copyOf]
+        if src then pcall(WM.copyMonitor, m, src) end
+    end
     -- Show the text cursor of whatever has keyboard focus.
     local buf, ox, oy, cw, ch
     if overlay then
@@ -555,8 +560,13 @@ end
 
 -- Alt+Tab (or Ctrl+Tab, since a PC usually keeps Alt+Tab for itself): hold the key,
 -- tap Tab to step through the windows, newest first, and let go to switch to one.
-local held = {} -- modifier keys held down
-local function modDown() return held[keys.leftAlt] or held[keys.rightAlt] or held[keys.leftCtrl] or held[keys.rightCtrl] end
+-- Modifier keys held down, and when they were pressed. Minecraft can swallow a key's
+-- release, so a press only counts for a little while: a lost release can't leave
+-- Ctrl "stuck" (which used to keep the switcher up, and Tab switching windows).
+local held = {}
+local HOLD = 1500 -- milliseconds a modifier press counts for
+local function isHeld(k) return held[k] and os.epoch("utc") - held[k] < HOLD end
+local function modDown() return isHeld(keys.leftAlt) or isHeld(keys.rightAlt) or isHeld(keys.leftCtrl) or isHeld(keys.rightCtrl) end
 
 local function switcherWindows()
     local list = {}
@@ -601,32 +611,69 @@ local function openSwitcher()
     return true
 end
 
+-- Close the switcher, switching to the picked window if `go`; either way, forget which
+-- keys were held, so nothing is left in a bad state.
+local function closeSwitcher(go)
+    local sw = WM.switcher
+    if not sw then return end
+    WM.switcher = nil
+    held = {}
+    WM.dirty = true
+    local w = go and sw.wins[sw.sel]
+    if not w then return end
+    for _, s in ipairs(WM.stack) do
+        if s == w then WM.focusWindow(w) break end -- still open
+    end
+end
+
+-- Switch after a moment with no Tab press, even if the release of Ctrl never arrives.
+local function armSwitcher()
+    local sw = WM.switcher
+    if not sw then return end
+    sw.timer = sys.kernel.after(HOLD / 1000, function()
+        if WM.switcher == sw then closeSwitcher(true) end
+    end)
+end
+
+-- A click on the switcher: a window in the list switches to it; anywhere else closes it.
+local function switcherClick(x, y)
+    local sw = WM.switcher
+    local r = y - sw.y + 1
+    if x >= sw.x and x < sw.x + sw.w and r >= 2 and r < sw.h then
+        local rows = sw.h - 2
+        local first = math.max(1, math.min(sw.sel - rows + 1, #sw.wins - rows + 1))
+        local i = first + r - 2
+        if sw.wins[i] then sw.sel = i closeSwitcher(true) return end
+    end
+    closeSwitcher(false)
+end
+
 function WM.input(name, a, b, c)
     WM.dirty = true
-    if name == "key" and (a == keys.leftAlt or a == keys.rightAlt or a == keys.leftCtrl or a == keys.rightCtrl
-        or a == keys.leftShift or a == keys.rightShift) then
-        held[a] = true
+    local modifier = a == keys.leftAlt or a == keys.rightAlt or a == keys.leftCtrl or a == keys.rightCtrl
+        or a == keys.leftShift or a == keys.rightShift
+    if name == "key" and modifier then
+        held[a] = os.epoch("utc")
     elseif name == "key_up" and held[a] then
         held[a] = nil
-        if WM.switcher and not modDown() then
-            local w = WM.switcher.wins[WM.switcher.sel]
-            WM.switcher = nil
-            for _, s in ipairs(WM.stack) do
-                if s == w then WM.focusWindow(w) break end -- still open
-            end
-        end
+        if WM.switcher and not modDown() then closeSwitcher(true) end
     end
     if name == "key" and a == keys.tab and modDown() and not WM.overlay and not WM.popup then
         if WM.switcher then
             local n = #WM.switcher.wins
-            local back = held[keys.leftShift] or held[keys.rightShift]
+            local back = isHeld(keys.leftShift) or isHeld(keys.rightShift)
             WM.switcher.sel = (WM.switcher.sel - 1 + (back and -1 or 1)) % n + 1
+            -- still holding Ctrl: keep it counting as held
+            for k in pairs(held) do held[k] = os.epoch("utc") end
+            armSwitcher()
             return
         end
-        if openSwitcher() then return end
+        if openSwitcher() then armSwitcher() return end
     end
     if WM.switcher then
-        if name == "key" and a == keys.escape then WM.switcher = nil end
+        if name == "mouse_click" then switcherClick(b, c) return end
+        -- any other key closes it (Esc included), without switching
+        if name == "key" and not modifier then closeSwitcher(false) return end
         if name:sub(1, 5) == "mouse" or name == "key" or name == "char" then return end
     end
     if WM.overlay then
@@ -842,6 +889,26 @@ function WM.setupMonitors()
     for side in pairs(WM.mons) do
         if not here[side] then WM.dropMonitor(side) end
     end
+    -- Only one extended desktop per side: any other monitor set to extend on the same
+    -- side shows a copy of the first (by name order), so it's still useful.
+    local sides = {}
+    for side in pairs(WM.mons) do sides[#sides + 1] = side end
+    table.sort(sides)
+    local first = {}
+    for _, side in ipairs(sides) do
+        local m = WM.mons[side]
+        local was = m.copyOf
+        m.copyOf = nil
+        if m.mode == "extend" then
+            if first[m.pos] then m.copyOf = first[m.pos] else first[m.pos] = side end
+        end
+        if m.copyOf and not was then
+            for _, win in ipairs(WM.stack) do
+                if win.mon == m then WM.moveWindow(win, nil) end
+            end
+        end
+        if m.copyOf ~= was then m.prev = {} end
+    end
     WM.dirty = true
 end
 
@@ -888,6 +955,27 @@ function WM.moveWindow(win, m, from)
 end
 
 -- Draw one monitor. rows: the main screen's rows this frame (for mirroring).
+-- Copy what one monitor shows onto another (cut or padded to fit).
+function WM.copyMonitor(m, src)
+    local t, prevM = m.t, m.prev
+    local blankT, blankF, blankB = (" "):rep(m.w), ("0"):rep(m.w), ("f"):rep(m.w)
+    for y = 1, m.h do
+        local r = src.prev[y]
+        local rt, rf, rb = blankT, blankF, blankB
+        if r then
+            rt = (r[1] .. blankT):sub(1, m.w)
+            rf = (r[2] .. blankF):sub(1, m.w)
+            rb = (r[3] .. blankB):sub(1, m.w)
+        end
+        local p = prevM[y]
+        if not p or p[1] ~= rt or p[2] ~= rf or p[3] ~= rb then
+            t.setCursorPos(1, y)
+            t.blit(rt, rf, rb)
+            prevM[y] = { rt, rf, rb }
+        end
+    end
+end
+
 function WM.drawMonitor(m, rows, overlay)
     local t, prevM = m.t, m.prev
     local function put(y, rt, rf, rb)

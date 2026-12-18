@@ -127,10 +127,12 @@ local function unlockButton(x, y)
 end
 
 -- The Phoenix Software licence, to read any time.
--- Report a problem: the GitHub Issues page, in Firebird if it's installed.
+-- Report a problem: a simple page on the website saying how (Firebird if it's
+-- installed; GitHub's own pages are too heavy for it).
 local ISSUES = "https://github.com/MADDXSTUDIOS/Phoenix-OS/issues"
+local REPORT = "https://phoenixsoftwaremx.github.io/phoenix/help/report.html"
 local function reportProblem()
-    if phoenix.launch("firebird", ISSUES) then return end
+    if phoenix.launch("firebird", REPORT) then return end
     ui.message(t, "Report a problem", "Report problems on GitHub:\n" .. ISSUES ..
         "\n\nGet the Firebird browser from the Ember Store to open it from here.")
 end
@@ -412,7 +414,12 @@ build[6] = function(x, w, h)
     for _, m in ipairs(mons) do
         local shown = phoenix.devices.name(m.side)
         local name = shown .. (" "):rep(math.max(1, 10 - #shown)) .. (m.colour and MODE_NAME[m.mode] or "Not colour")
-        if m.mode == "extend" then name = name .. " (" .. m.pos .. ")" end
+        if m.copyOf then
+            -- only one extended desktop per side: this one shows a copy of the other
+            name = shown .. (" "):rep(math.max(1, 10 - #shown)) .. "Copy of " .. phoenix.devices.name(m.copyOf)
+        elseif m.mode == "extend" then
+            name = name .. " (" .. m.pos .. ")"
+        end
         items[#items + 1] = { text = " " .. name, fg = m.colour and colors.black or colors.gray }
     end
     displaySel = math.min(displaySel or 1, #mons)
@@ -634,6 +641,7 @@ local function say(text)
 end
 
 local function doCheck()
+    pcall(phoenix.checkApps) -- app updates pop up by themselves if there are any
     say("Checking...")
     local info, err = update.check()
     found = info
@@ -694,11 +702,15 @@ build[4] = function(x, w, h)
         form:add(ui.label({ x = x, y = 5, text = "Branch", fg = colors.gray }))
         form:add(ui.label({ x = x + 10, y = 5, w = w - 10, text = update.getBranch() }))
     end
+    if update.when(mine) then
+        form:add(ui.label({ x = x, y = 6, text = "Built", fg = colors.gray }))
+        form:add(ui.label({ x = x + 10, y = 6, w = w - 10, text = update.when(mine) }))
+    end
     status = form:add(ui.label({ x = x, y = 7, w = w, text = upStatus or "", fg = colors.blue }))
     form:add(ui.button({ x = x + w - 12, y = 4, text = "What's new", onClick = function() phoenix.launch("whatsnew") end }))
     local detail = form:add(ui.label({ x = x, y = 8, w = w, text = "", fg = colors.gray }))
     if found and found.available then
-        detail.text = "New: " .. update.describe(found) .. (found.commit and (" [" .. found.commit .. "]") or "")
+        detail.text = "New: " .. update.describe(found) .. (update.when(found) and (", " .. update.when(found)) or "")
     end
     if not admin then
         unlockButton(x, h - 1)

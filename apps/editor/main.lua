@@ -155,7 +155,9 @@ layout = function()
         x = 1, y = h, w = w, h = 1, hit = function() return false end,
         draw = function(self, tt)
             local pos = (code and "Lua  " or "") .. ("Ln %d, Col %d"):format(area.cy, area.cx)
-            local left = " " .. (path or "Untitled (not saved yet)") .. (dirty and "  (unsaved)" or "")
+            local tail = dirty and "  (unsaved)" or ""
+            local room = math.max(1, w - #pos - 2 - #tail)
+            local left = " " .. (path and ui.fitPath(path, math.min(#path, room)) or "Untitled (not saved yet)") .. tail
             local warn = isSystem(path)
             if warn then left = " System file: edits can break Phoenix OS, and updates may undo them" end
             tt.setCursorPos(1, h)
