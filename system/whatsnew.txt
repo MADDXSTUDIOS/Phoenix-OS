@@ -11,6 +11,15 @@
 - New: Help (Start > Utilities) opens the Phoenix OS help pages in Firebird.
 - Event Viewer can save the log as a text file.
 - Tasks shows each program's name, not the song or website it's on. Ember Store cards have a little more room between the icon and the words.
+- File Share: right-click a file or folder in Files and pick Send to computer to send it to a Phoenix computer nearby (both need a modem). The other person accepts or declines, and it lands in their Downloads. Switch receiving off in Settings > Sharing.
+- Task Manager rework: programs and background processes in separate groups, programs with several windows open up to show each one, and how busy each one (and the whole computer) is.
+- Switch windows with Ctrl+Tab (or Alt+Tab, if your PC lets Minecraft have it): hold, tap Tab to step through, let go to switch.
+- Games get a full screen button on their title bar: the taskbar goes away until you tap it again. Add Program asks whether you're adding a program or a game, so games go under Start > Games.
+- Ember Store: Official and Verified sections, and a pop-up when your apps have updates, with Update all.
+- Settings > Security (administrators): switch off F8 recovery at start-up. Settings > About has Report a problem.
+- Monitors: a mirrored screen's border is now your desktop's colour instead of black, and Settings > Display says which monitor size fits best. One app mode is gone (Phoenix Music runs on monitors itself). Right-click a program on the taskbar to bring a window back from a monitor.
+- New licences: one for Phoenix OS, and a separate one for Phoenix Software's Store apps.
+- Calculator and Sticky Notes have moved to the Ember Store (free, Official). Your notes are kept: install Sticky Notes again and they come back.
 
 ## 0.4.5
 - Editor is a code editor too: Lua files get colours, line numbers, smarter indenting, and Code > Run (F5) to try what you've written.

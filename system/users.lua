@@ -122,6 +122,7 @@ function U.add(name, password, admin)
     save()
     fs.makeDir(U.home(name))
     fs.makeDir(U.home(name) .. "/documents")
+    fs.makeDir(U.home(name) .. "/downloads")
     return true
 end
 

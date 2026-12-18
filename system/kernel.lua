@@ -610,7 +610,9 @@ function K.resume(p, ...)
     K.current = p
     local t0 = epoch("utc")
     local res = tpack(cresume(p.co, ...))
-    p.cpu = p.cpu + (epoch("utc") - t0)
+    local spent = epoch("utc") - t0
+    p.cpu = p.cpu + spent
+    if not prevProc then K.procCpu = K.procCpu + spent end -- not counted twice when nested
     K.current = prevProc
     p.term = realterm.current()
     realterm.redirect(prevTerm)
@@ -897,6 +899,8 @@ function K.installUpdate(p, info, progress)
     return r1, r2
 end
 
+K.busy, K.procCpu = 0, 0 -- milliseconds the computer has spent working, and how much of it in programs
+
 function K.list()
     local out = {}
     for _, p in pairs(K.procs) do out[#out + 1] = p end
@@ -939,8 +943,7 @@ function K.scanApps()
     end)
 end
 
--- monitor: the side of an "app" monitor to open it full screen on (see Settings > Display)
-function K.launchApp(id, args, monitor)
+function K.launchApp(id, args)
     local app = K.apps[id]
     if not app then return nil, "No such app" end
     if app.single then
@@ -956,12 +959,12 @@ function K.launchApp(id, args, monitor)
     return K.spawn({
         path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir,
         window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
-            resizable = app.resizable, monitor = monitor, style = app.style },
+            resizable = app.resizable, style = app.style, game = app.group == "Games" },
     })
 end
 
 ------------------------------------------------------------------ monitors
--- /etc/display.cfg: { [side] = { mode = "off" | "mirror" | "extend" | "app", pos = "right" | "left", app = id } }
+-- /etc/display.cfg: { [side] = { mode = "off" | "mirror" | "extend", pos = "right" | "left" } }
 local DISPLAY = "/etc/display.cfg"
 function K.displayConfig()
     return privileged(function()
@@ -1101,6 +1104,210 @@ function K.hostname()
     return orig.os.getComputerLabel() or ("computer-" .. orig.os.getComputerID())
 end
 
+------------------------------------------------------------------ file share
+-- Sending files between nearby Phoenix computers over a modem (wireless, ender or
+-- wired). It uses its own channel, not rednet, so it works whatever else is running.
+-- The sender offers, the person at the other computer accepts or declines, and the
+-- files land in their Downloads folder.
+local SHARE_CH = 39271
+K.SHARE_MAX = 200 * 1024 -- bytes in one go
+K.share = { listeners = {}, out = {}, incoming = nil }
+
+-- Every modem on this computer (wireless, ender and wired), each listening on the
+-- share channel, so computers on a cable network and over the air can all be reached.
+local function shareModems()
+    local list = {}
+    for _, side in ipairs(peripheral.getNames()) do
+        if peripheral.getType(side) == "modem" then
+            local m = peripheral.wrap(side)
+            if m then
+                pcall(m.open, SHARE_CH)
+                list[#list + 1] = m
+            end
+        end
+    end
+    return list
+end
+local function shareModem() return shareModems()[1] end
+K.shareModem = shareModem
+
+local function shareSend(msg)
+    local list = shareModems()
+    if #list == 0 then return false end
+    msg.phx, msg.from = "share", orig.os.getComputerID()
+    for _, m in ipairs(list) do pcall(m.transmit, SHARE_CH, SHARE_CH, msg) end
+    return true
+end
+
+local function myName() return orig.os.getComputerLabel() or ("Computer " .. orig.os.getComputerID()) end
+
+local function sizeText(n)
+    if n < 1024 then return n .. " bytes" end
+    return ("%d KB"):format(math.ceil(n / 1024))
+end
+
+-- Someone is signed in and hasn't switched receiving off (Settings > Sharing).
+function K.shareReceiving()
+    local s = K.session
+    return s ~= nil and not s.guest and K.getSetting("share.receive", true) ~= false
+end
+
+-- Tell a program that's sharing what happened: os.pullEvent() gets
+-- "phoenix_share", what, ...
+local function shareTell(pid, ...)
+    local p = K.procs[pid]
+    if not p then K.share.listeners[pid] = nil return end
+    K.resume(p, "phoenix_share", ...)
+end
+
+-- A safe name for a received file: no folders climbing out, no characters CC refuses.
+local function cleanPath(rel)
+    local parts = {}
+    for part in tostring(rel):gmatch("[^/\\]+") do
+        part = part:gsub("[%c\"%*:<>%?|]", "")
+        if part ~= "" and part ~= "." and part ~= ".." then parts[#parts + 1] = part:sub(1, 64) end
+    end
+    return #parts > 0 and parts or { "file" }
+end
+
+-- "notes.txt", then "notes (2).txt" and so on if Downloads already has one.
+local function freeName(dir, name)
+    if not orig.fs.exists(dir .. "/" .. name) then return name end
+    local base, ext = name:match("^(.-)(%.[^%.]*)$")
+    if not base or base == "" then base, ext = name, "" end
+    local n = 2
+    while orig.fs.exists(dir .. "/" .. base .. " (" .. n .. ")" .. ext) do n = n + 1 end
+    return base .. " (" .. n .. ")" .. ext
+end
+
+local function shareOffer(msg)
+    -- the same offer can arrive twice when both computers share two networks
+    K.share.seen = K.share.seen or {}
+    if K.share.seen[msg.xfer] then return end
+    K.share.seen[msg.xfer] = true
+    local function no(why) shareSend({ t = "answer", to = msg.from, xfer = msg.xfer, ok = false, why = why }) end
+    if not K.shareReceiving() then return no("isn't accepting files") end
+    if K.share.incoming then return no("is busy with another transfer") end
+    local files = msg.files
+    if type(files) ~= "table" or #files == 0 or #files > 100 then return no("couldn't read the request") end
+    local total = tonumber(msg.total) or 0
+    if total > K.SHARE_MAX then return no("only takes up to " .. sizeText(K.SHARE_MAX) .. " at once") end
+    if total + 8192 > orig.fs.getFreeSpace("/") then return no("doesn't have enough space") end
+    local s = K.session
+    local inc = { from = msg.from, xfer = msg.xfer, files = files, total = total, session = s, got = 0, bytes = 0,
+        name = tostring(msg.name or ("Computer " .. msg.from)):sub(1, 32), tops = {} }
+    K.share.incoming = inc
+    local what = #files == 1 and tostring(files[1].name):match("([^/]+)$") or (#files .. " files")
+    inc.what = what
+    local function answer(ok)
+        if K.share.incoming ~= inc or inc.answered then return end
+        inc.answered = true
+        if not ok then
+            K.share.incoming = nil
+            K.log("INFO", "Declined " .. what .. " from " .. inc.name)
+            return no("declined")
+        end
+        inc.dir = "/usr/" .. s.name .. "/downloads"
+        privileged(function() if not orig.fs.isDir(inc.dir) then orig.fs.makeDir(inc.dir) end end)
+        shareSend({ t = "answer", to = inc.from, xfer = inc.xfer, ok = true })
+        -- give up if the files stop arriving
+        K.after(60, function()
+            if K.share.incoming == inc then
+                K.share.incoming = nil
+                sys.wm.notify({ title = "Transfer failed", text = what .. " from " .. inc.name .. " didn't arrive.", buttons = { { "OK" } } })
+            end
+        end)
+    end
+    sys.wm.notify({
+        title = "Incoming files",
+        text = inc.name .. " wants to send you " .. what .. " (" .. sizeText(total) .. ").",
+        buttons = { { "Accept", function() answer(true) end }, { "Decline", function() answer(false) end } },
+    })
+    K.after(60, function() if not inc.answered then answer(false) end end)
+end
+
+local function shareFile(msg)
+    local inc = K.share.incoming
+    if not inc or not inc.dir or msg.xfer ~= inc.xfer or msg.from ~= inc.from then return end
+    local i = tonumber(msg.i)
+    local f = i and inc.files[i]
+    if not f or type(msg.data) ~= "string" or inc.done and inc.done[i] then return end
+    if K.session ~= inc.session then K.share.incoming = nil return end
+    inc.bytes = inc.bytes + #msg.data
+    if inc.bytes > inc.total + 1024 then -- more than was offered: stop
+        K.share.incoming = nil
+        shareSend({ t = "got", to = inc.from, xfer = inc.xfer, ok = false, why = "was sent more than it agreed to" })
+        return
+    end
+    -- the first folder or file name of each item gets its own free name, the rest follows it
+    local parts = cleanPath(f.name)
+    local top = parts[1]
+    if not inc.tops[top] then
+        local free
+        privileged(function() free = freeName(inc.dir, top) end)
+        inc.tops[top] = free
+    end
+    parts[1] = inc.tops[top]
+    local path = inc.dir .. "/" .. table.concat(parts, "/")
+    local ok = privileged(function()
+        local parent = path:match("^(.*)/[^/]+$")
+        if parent and not orig.fs.isDir(parent) then orig.fs.makeDir(parent) end
+        local h = orig.fs.open(path, "wb")
+        if not h then return false end
+        h.write(msg.data)
+        h.close()
+        return true
+    end)
+    inc.done = inc.done or {}
+    inc.done[i] = true
+    inc.got = inc.got + 1
+    if not ok then inc.failed = true end
+    if inc.got < #inc.files then return end
+    K.share.incoming = nil
+    shareSend({ t = "got", to = inc.from, xfer = inc.xfer, ok = not inc.failed, why = inc.failed and "couldn't save everything" or nil })
+    K.log("INFO", "Received " .. inc.what .. " from " .. inc.name .. " into " .. inc.dir)
+    local dir = inc.dir
+    sys.wm.notify({
+        title = inc.failed and "Some files didn't save" or "Files received",
+        text = inc.what .. " from " .. inc.name .. (inc.failed and " only partly saved" or " is in Downloads") .. ".",
+        buttons = { { "Open Downloads", function() K.launchApp("files", { dir, n = 1 }) end }, { "OK" } },
+    })
+end
+
+function K.shareMessage(msg, distance)
+    local me = orig.os.getComputerID()
+    if msg.from == me or (msg.to ~= nil and msg.to ~= me) then return end
+    local t = msg.t
+    if t == "hello" then
+        shareSend({ t = "here", to = msg.from, name = myName(), accepting = K.shareReceiving() })
+    elseif t == "here" then
+        for pid in pairs(K.share.listeners) do
+            shareTell(pid, "found", msg.from, tostring(msg.name):sub(1, 32), msg.accepting == true, distance)
+        end
+    elseif t == "offer" then
+        shareOffer(msg)
+    elseif t == "file" then
+        shareFile(msg)
+    elseif t == "answer" then
+        local o = K.share.out[msg.xfer]
+        if not o or o.to ~= msg.from then return end
+        if not msg.ok then
+            K.share.out[msg.xfer] = nil
+            shareTell(o.pid, "answer", msg.xfer, false, tostring(msg.why or "declined"))
+            return
+        end
+        if o.sending then return end -- the same answer again, over another network
+        o.sending = true
+        shareTell(o.pid, "answer", msg.xfer, true)
+        for i, f in ipairs(o.files) do shareSend({ t = "file", to = o.to, xfer = msg.xfer, i = i, data = f.data }) end
+    elseif t == "got" then
+        local o = K.share.out[msg.xfer]
+        if not o or o.to ~= msg.from then return end
+        K.share.out[msg.xfer] = nil
+        shareTell(o.pid, "done", msg.xfer, msg.ok == true, msg.why and tostring(msg.why))
+    end
+end
+
 function K.makeApi(p)
     local A = { version = sys.version, edition = sys.edition, dev = sys.dev == true }
     local function isAdmin() return p.admin or p.system end
@@ -1129,11 +1336,14 @@ function K.makeApi(p)
             for _, q in ipairs(K.list()) do
                 out[#out + 1] = {
                     pid = q.pid, name = q.name, user = q.user, cpu = q.cpu, system = q.system,
-                    window = q.win and q.win.title or nil, started = q.started,
+                    window = q.win and q.win.title or nil, started = q.started, app = q.app,
+                    appName = q.app and K.apps and K.apps[q.app] and K.apps[q.app].name or nil,
                 }
             end
             return out
         end,
+        -- Running totals in milliseconds, for working out how busy the computer is.
+        stats = function() return { busy = K.busy, programs = K.procCpu, now = epoch("utc") } end,
         kill = function(pid)
             local q = K.procs[pid]
             if not q then return false, "No such process" end
@@ -1180,7 +1390,7 @@ function K.makeApi(p)
                     local c = cfg[side] or {}
                     out[#out + 1] = {
                         side = side, colour = peripheral.call(side, "isColour"),
-                        mode = c.mode or "off", pos = c.pos or "right", app = c.app,
+                        mode = (c.mode == "mirror" or c.mode == "extend") and c.mode or "off", pos = c.pos or "right",
                         w = m and m.w, h = m and m.h,
                     }
                 end
@@ -1192,12 +1402,69 @@ function K.makeApi(p)
             if not isAdmin() then return false, "Administrator rights needed" end
             if type(side) ~= "string" or type(c) ~= "table" then return false, "Bad settings" end
             local mode = c.mode
-            if mode ~= "off" and mode ~= "mirror" and mode ~= "extend" and mode ~= "app" then return false, "Bad mode" end
-            K.setDisplay(side, { mode = mode, pos = c.pos == "left" and "left" or "right",
-                app = type(c.app) == "string" and c.app or nil })
+            if mode ~= "off" and mode ~= "mirror" and mode ~= "extend" then return false, "Bad mode" end
+            K.setDisplay(side, { mode = mode, pos = c.pos == "left" and "left" or "right" })
             K.log("INFO", p.user .. " set the " .. side .. " monitor to " .. mode)
             return true
         end,
+    }
+    -- File share: send files to nearby Phoenix computers (see K.shareMessage).
+    A.share = {
+        status = function()
+            return { modem = shareModem() ~= nil, receiving = K.getSetting("share.receive", true) ~= false,
+                name = myName(), max = K.SHARE_MAX }
+        end,
+        setReceiving = function(on)
+            if not (K.session and K.session.name == p.user) then return false end
+            K.setSetting("share.receive", on and true or false)
+            return true
+        end,
+        -- Ask who's nearby; answers come as "phoenix_share", "found", id, name, accepting.
+        find = function()
+            if not shareModem() then return false, "There's no modem attached. Put a wireless modem on this computer." end
+            K.share.listeners[p.pid] = true
+            shareSend({ t = "hello" })
+            return true
+        end,
+        -- Offer files or folders to computer `to`. Returns a transfer id, then
+        -- "phoenix_share", "answer", id, ok, why and "phoenix_share", "done", id, ok, why.
+        send = function(to, paths)
+            if type(to) ~= "number" or type(paths) ~= "table" then return nil, "Bad request" end
+            if not shareModem() then return nil, "There's no modem attached." end
+            local files, total = {}, 0
+            local function add(path, rel)
+                if #files > 100 or total > K.SHARE_MAX then return end
+                if not can(p, path, false) then error(denied(path), 0) end
+                if orig.fs.isDir(path) then
+                    for _, name in ipairs(orig.fs.list(path)) do add(combine(path, name), rel .. "/" .. name) end
+                elseif orig.fs.exists(path) then
+                    local h = orig.fs.open(path, "rb")
+                    local data = h and h.readAll() or ""
+                    if h then h.close() end
+                    files[#files + 1] = { name = rel, data = data }
+                    total = total + #data
+                end
+            end
+            local ok, err = pcall(function()
+                for _, path in ipairs(paths) do
+                    if type(path) == "string" then add(combine(path, ""), (combine(path, ""):match("([^/]+)$") or "file")) end
+                end
+            end)
+            if not ok then return nil, err end
+            if #files == 0 then return nil, "There's nothing to send (empty folders don't count)." end
+            if #files > 100 then return nil, "That's too many files: 100 at most." end
+            if total > K.SHARE_MAX then return nil, "That's too big: " .. sizeText(K.SHARE_MAX) .. " at most in one go." end
+            local xfer = tostring(epoch("utc")) .. "-" .. math.random(1000, 9999)
+            local list = {}
+            for i, f in ipairs(files) do list[i] = { name = f.name, size = #f.data } end
+            K.share.out[xfer] = { pid = p.pid, to = to, files = files }
+            K.share.listeners[p.pid] = true
+            shareSend({ t = "offer", to = to, xfer = xfer, name = myName(), files = list, total = total })
+            K.log("INFO", p.user .. " offered " .. #files .. " file(s) to computer " .. to)
+            return xfer
+        end,
+        cancel = function(xfer) K.share.out[xfer] = nil end,
+        stop = function() K.share.listeners[p.pid] = nil end,
     }
     -- The last background update check: { at = epoch ms, text = "Up to date" } or nil.
     function A.updateStatus()
@@ -1271,15 +1538,23 @@ function K.makeApi(p)
             return text
         end)
     end
-    -- The Phoenix Software licence: text, version (anyone can read it).
-    function A.eula()
+    -- Phoenix Software licences: text, version (anyone can read them). The Phoenix OS
+    -- licence, or with "app" and an app's name, the licence for Phoenix Software's
+    -- Store apps with that name filled in.
+    function A.eula(kind, appName)
+        local file = kind == "app" and "/system/eula-apps.txt" or "/system/eula.txt"
         return privileged(function()
-            local f = orig.fs.open("/system/eula.txt", "r")
+            local f = orig.fs.open(file, "r")
             if not f then return nil end
             local text = f.readAll() or ""
             f.close()
             local v = text:match("^#%s*version%s*=%s*(%S+)") or "1"
-            return (text:gsub("^#[^\n]*\n", "")), v
+            text = text:gsub("^#[^\n]*\n", "")
+            if kind == "app" then
+                local name = type(appName) == "string" and appName ~= "" and appName or "this app"
+                text = text:gsub("{app}", (name:gsub("%%", "%%%%")))
+            end
+            return text, v
         end)
     end
 
@@ -1386,6 +1661,20 @@ function K.makeApi(p)
             orig.os.setComputerLabel(label)
             return true
         end,
+        -- Recovery at start-up (F8 into CraftOS), kept in /etc/system.cfg for boot.lua.
+        recovery = function() return K.systemConfig().recovery ~= false end,
+        setRecovery = function(on)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            local cfg = K.systemConfig()
+            cfg.recovery = on and true or false
+            privileged(function()
+                local f = orig.fs.open("/etc/system.cfg", "w")
+                f.write(textutils.serialize(cfg))
+                f.close()
+            end)
+            K.log("WARN", "Recovery at start-up turned " .. (on and "on" or "off") .. " by " .. p.user)
+            return true
+        end,
     }
     return A
 end
@@ -1401,6 +1690,16 @@ function K.loginConfig()
     return privileged(function()
         if not orig.fs.exists("/etc/login.cfg") then return {} end
         local f = orig.fs.open("/etc/login.cfg", "r")
+        local cfg = textutils.unserialize(f.readAll() or "")
+        f.close()
+        return type(cfg) == "table" and cfg or {}
+    end)
+end
+
+function K.systemConfig()
+    return privileged(function()
+        if not orig.fs.exists("/etc/system.cfg") then return {} end
+        local f = orig.fs.open("/etc/system.cfg", "r")
         local cfg = textutils.unserialize(f.readAll() or "")
         f.close()
         return type(cfg) == "table" and cfg or {}
@@ -1605,7 +1904,6 @@ function K.startSession(user)
     sys.wm.overlay = nil
     sys.desktop.start()
     sys.wm.invalidate()
-    sys.wm.startMonitorApps()
     if user.admin then
         K.after(5, K.checkForUpdate)
         K.scheduleUpdateChecks(K.session)
@@ -1827,6 +2125,7 @@ function K.checkForUpdate()
                 end
             end
             K.checking = false
+            if K.session == s then pcall(K.checkStoreUpdates, s) end
             -- remember how it went (Settings > Updates shows it); failures go in the event log
             local prev = K.lastCheck and K.lastCheck.text
             K.lastCheck = { at = epoch("utc"), text = text }
@@ -1844,6 +2143,72 @@ function K.checkForUpdate()
                 },
             })
         end,
+    })
+end
+
+-- Ember Store apps with a newer version in the store. Only checks; the Store does
+-- the updating. Each set of updates is offered once a session.
+local STORE_LIST = "https://raw.githubusercontent.com/MADDXSTUDIOS/EmberStorePhoenixOS/main/apps.cfg"
+local function fetch(url)
+    if not http then return nil end
+    local ok, res = pcall(http.get, url .. "?cb=" .. epoch("utc"))
+    if not ok or not res then return nil end
+    local body = res.readAll()
+    res.close()
+    return body
+end
+
+function K.storeUpdates()
+    local installed = {} -- [store id] = installed version
+    privileged(function()
+        for _, dir in ipairs(orig.fs.isDir("/opt") and orig.fs.list("/opt") or {}) do
+            local path = "/opt/" .. dir .. "/app.cfg"
+            if orig.fs.exists(path) then
+                local f = orig.fs.open(path, "r")
+                local cfg = textutils.unserialize(f.readAll() or "")
+                f.close()
+                if type(cfg) == "table" and cfg.store then installed[cfg.store] = tostring(cfg.version or "0") end
+            end
+        end
+    end)
+    if not next(installed) then return {} end
+    local body = fetch(STORE_LIST)
+    local list = body and textutils.unserialize(body:gsub("^%-%-[^\n]*", ""):gsub("\n%-%-[^\n]*", "\n"))
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for _, app in ipairs(list) do
+        local have = type(app) == "table" and installed[app.id]
+        if have then
+            local v = app.version
+            if app.versionUrl then
+                local b = fetch(app.versionUrl)
+                v = b and b:match("^%s*v?([%w%.%-]+)") or v
+            end
+            if v and newerVersion(tostring(v), have) then out[#out + 1] = { id = app.id, name = app.name or app.id, version = v } end
+        end
+    end
+    return out
+end
+
+function K.checkStoreUpdates(s)
+    local found = K.storeUpdates()
+    if not found or #found == 0 or K.session ~= s then return end
+    local key = {}
+    for _, a in ipairs(found) do key[#key + 1] = a.id .. "@" .. a.version end
+    key = table.concat(key, ",")
+    if s.offeredApps == key then return end
+    s.offeredApps = key
+    local names = found[1].name
+    if #found == 2 then names = names .. " and " .. found[2].name
+    elseif #found > 2 then names = names .. " and " .. (#found - 1) .. " other apps" end
+    K.log("INFO", "Store update check: " .. key)
+    sys.wm.notify({
+        title = "App updates available",
+        text = names .. (#found == 1 and " has an update" or " have updates") .. " in the Ember Store.",
+        buttons = {
+            { "Update all", function() K.launchApp("store", { "update-all", n = 1 }) end },
+            { "Later" },
+        },
     })
 end
 
@@ -1963,7 +2328,12 @@ local function dispatch(ev)
     elseif name == "peripheral" or name == "peripheral_detach" then
         sys.desktop.refreshTray()
         pcall(sys.wm.setupMonitors)
+        pcall(shareModem)
         for _, p in ipairs(K.list()) do K.resume(p, tunpack(ev, 1, ev.n)) end
+    elseif name == "modem_message" and ev[3] == SHARE_CH and type(ev[5]) == "table" and ev[5].phx == "share" then
+        -- file share: Phoenix's own, not passed to programs
+        local ok, err = pcall(K.shareMessage, ev[5], ev[6])
+        if not ok then K.log("ERROR", "File share: " .. tostring(err)) end
     elseif name == "term_resize" then
         sys.wm.resize()
     else
@@ -1983,14 +2353,17 @@ function K.main()
     K.scanApps()
     sys.wm.init()
     pcall(sys.wm.setupMonitors)
+    pcall(shareModem)
     K.log("INFO", "Phoenix OS " .. sys.version .. " started on computer " .. orig.os.getComputerID())
     sys.login.show()
     sys.wm.flush()
     while true do
         local ev = tpack(cyield())
+        local t0 = epoch("utc")
         dispatch(ev)
         while K.pending do doPending() end
         sys.wm.flush()
+        K.busy = K.busy + (epoch("utc") - t0) -- for Task Manager: Phoenix's own share is busy minus programs
     end
 end
 

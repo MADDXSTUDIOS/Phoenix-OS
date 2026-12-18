@@ -51,6 +51,7 @@ local function visible()
             or (app.category or ""):lower():find(q, 1, true)
         local want = section == "explore" or (section == "installed" and installed[app.id])
             or (section == "updates" and hasUpdate(app)) or (section == "tools" and app.kind == "tool")
+            or (section == "official" and app.badge == "official") or (section == "verified" and app.badge == "verified")
             or (app.category or "Other") == section
         if match and want then out[#out + 1] = app end
     end
@@ -69,7 +70,7 @@ end
 local function licence(app)
     local e = app.eula
     if type(e) ~= "string" or e == "" then return nil end
-    if e == "phoenix" then return (phoenix.eula()) end
+    if e == "phoenix" then return (phoenix.eula("app", app.name)) end
     if e:match("^https?://") then
         local res = http.get(e)
         if not res then return false end
@@ -199,11 +200,12 @@ local function featuredApps()
     return out
 end
 
-local SECTION_ICON = { explore = "\4", installed = "\25", updates = "\24", tools = ">" }
+local SECTION_ICON = { explore = "\4", installed = "\25", updates = "\24", tools = ">", official = "\7", verified = "\7" }
+local SECTION_FG = { official = colors.orange, verified = colors.blue }
 local CAT_ICON = { Music = "\14", Games = "\6", Internet = "\7", Tools = "\15", Network = "\29" }
 local function sectionName(s)
     return s == "explore" and "Explore" or s == "installed" and "Installed" or s == "updates" and "Updates"
-        or s == "tools" and "Shell tools" or s
+        or s == "tools" and "Shell tools" or s == "official" and "Official" or s == "verified" and "Verified" or s
 end
 
 ------------------------------------------------------------------ the main area
@@ -289,6 +291,10 @@ local function drawHome(x, y, w)
     local title = query ~= "" and ("Results for \"" .. query .. "\"")
         or section == "explore" and "All apps" or sectionName(section)
     mwrite(x, y, ui.fit(title, w), colors.black, colors.white)
+    if query == "" and BADGES[section] then
+        y = y + 1
+        mwrite(x, y, ui.fit(BADGES[section].explain, w), BADGES[section].fg, colors.white)
+    end
     if section == "updates" and #items > 0 and not busy then
         mbutton(x + w - 12, y, "Update all", true, function()
             for _, app in ipairs(visible()) do install(app) end
@@ -300,6 +306,7 @@ local function drawHome(x, y, w)
             or (query ~= "" and "Nothing matches that.")
             or (section == "updates" and "Everything is up to date.")
             or (section == "installed" and "Nothing from the store is installed yet.")
+            or (section == "verified" and "No verified apps yet. Apps by other people get verified once they've been tested and work properly with Phoenix OS.")
             or "The store is empty."
         for i, line in ipairs(ui.wrap(msg, w)) do mwrite(x, y + i, line, colors.gray, colors.white) end
         if loadErr then mbutton(x, y + 3, "Try again", true, load) end
@@ -410,7 +417,7 @@ function main:draw()
     if side or sideOpen then
         local sw = SIDE - 1
         for r = 2, h - (status ~= "" and 1 or 0) do write(1, r, (" "):rep(sw), nil, colors.black) end
-        local items = { "explore" }
+        local items = { "explore", "official", "verified", false }
         for _, c in ipairs(categories()) do items[#items + 1] = c end
         for _, app in ipairs(apps or {}) do
             if app.kind == "tool" then items[#items + 1] = "tools" break end
@@ -431,6 +438,7 @@ function main:draw()
                 local n = it == "updates" and updateCount() or 0
                 local room = sw - 1 - (n > 0 and #tostring(n) + 1 or 0)
                 write(2, y, ui.fit(label, room), on and colors.white or colors.lightGray, bg)
+                if SECTION_FG[it] then write(2, y, SECTION_ICON[it], SECTION_FG[it], bg) end
                 if n > 0 then write(2 + #ui.fit(label, room), y, " " .. n, ORANGE, bg) end
                 local id = it
                 hit(1, y, sw, y, function()
@@ -513,7 +521,14 @@ layout()
 load()
 -- Started with an app's id (e.g. from a link): open its page
 local want = ...
-if type(want) == "string" and apps then
+if want == "updates" or want == "update-all" then
+    section = "updates"
+    if want == "update-all" and apps then
+        -- from the "App updates available" notification: install them all straight away
+        form:draw()
+        for _, app in ipairs(visible()) do install(app) form:draw() end
+    end
+elseif type(want) == "string" and apps then
     for _, app in ipairs(apps) do if app.id == want then showing = app end end
 end
 ui.run(form)

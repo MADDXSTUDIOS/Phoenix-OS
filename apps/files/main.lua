@@ -96,6 +96,7 @@ local function load()
         add({ go = home }, right("Home", home), ICON_DIR)
         if fs.isDir(home .. "/documents") then add({ go = home .. "/documents" }, "Documents", ICON_DIR) end
         if fs.isDir(home .. "/desktop") then add({ go = home .. "/desktop" }, "Desktop", ICON_DIR) end
+        if fs.isDir(home .. "/downloads") then add({ go = home .. "/downloads" }, "Downloads", ICON_DIR) end
         header("Drives")
         local free, cap = fs.getFreeSpace("/"), fs.getCapacity and fs.getCapacity("/")
         local room = human(free) .. " free" .. (cap and (" of " .. human(cap)) or "")
@@ -387,6 +388,77 @@ local function emptyBin()
     end
 end
 
+------------------------------------------------------------------ send to another computer
+-- File share: find nearby Phoenix computers, pick one, and wait while the person
+-- there accepts. Esc stops waiting.
+local function sendTo()
+    local e = selected()
+    if not e or e.header or e.go then return end
+    local path = pathOf(e)
+    local ok, err = phoenix.share.find()
+    if not ok then ui.message(t, "Send to", err) return end
+    status.text = "Looking for nearby computers..."
+    form:draw()
+    local found, order = {}, {}
+    local timer = os.startTimer(1.5)
+    while true do
+        local ev = { os.pullEvent() }
+        if ev[1] == "timer" and ev[2] == timer then break end
+        if ev[1] == "phoenix_share" and ev[2] == "found" and not found[ev[3]] then
+            found[ev[3]] = { id = ev[3], name = ev[4], accepting = ev[5] }
+            order[#order + 1] = found[ev[3]]
+        end
+    end
+    load()
+    if #order == 0 then
+        phoenix.share.stop()
+        ui.message(t, "Send to", "No Phoenix computers found nearby. The other computer needs a modem too, and has to be in range.")
+        return
+    end
+    table.sort(order, function(a, b) return a.name:lower() < b.name:lower() end)
+    local items = {}
+    for i, c in ipairs(order) do
+        items[i] = { text = " " .. c.name .. (c.accepting and "" or "  (not accepting)"), fg = c.accepting and colors.black or colors.gray }
+    end
+    local pick = ui.choose(t, "Send " .. e.name, "Send to which computer?", items, "Send")
+    if not pick then phoenix.share.stop() return end
+    local c = order[pick]
+    local xfer, why = phoenix.share.send(c.id, { path })
+    if not xfer then
+        phoenix.share.stop()
+        ui.message(t, "Send to", why)
+        return
+    end
+    status.text = "Waiting for " .. c.name .. " to accept... (Esc to stop)"
+    form:draw()
+    local result
+    timer = os.startTimer(65)
+    while true do
+        local ev = { os.pullEvent() }
+        if ev[1] == "timer" and ev[2] == timer then result = "nobody answered" break end
+        if ev[1] == "key" and ev[2] == keys.escape then result = "stopped" break end
+        if ev[1] == "phoenix_share" and ev[3] == xfer then
+            if ev[2] == "answer" and not ev[4] then result = c.name .. " " .. tostring(ev[5]) break end
+            if ev[2] == "answer" then
+                status.text = "Sending to " .. c.name .. "..."
+                form:draw()
+            elseif ev[2] == "done" then
+                result = ev[4] and "sent" or (c.name .. " " .. tostring(ev[5] or "couldn't save it"))
+                break
+            end
+        end
+    end
+    phoenix.share.cancel(xfer)
+    phoenix.share.stop()
+    load()
+    form:draw()
+    if result == "sent" then
+        status.text = e.name .. " sent to " .. c.name .. "."
+    elseif result ~= "stopped" then
+        ui.message(t, "Send to", e.name .. " wasn't sent: " .. result .. ".")
+    end
+end
+
 ------------------------------------------------------------------ right-click menu
 local function menu(idx, x, y)
     local cx, cy = list.x + x - list.x, y
@@ -424,6 +496,8 @@ local function menu(idx, x, y)
             { "Rename", rename },
             { "Delete", delete },
             { "Create shortcut", shortcut, disabled = dir == DESKTOP },
+            { "-" },
+            { "Send to computer...", sendTo },
         }
     else
         items = {
@@ -445,6 +519,7 @@ local function places()
     local home = "/usr/" .. user
     local out = {
         { "Home", home }, { "Documents", home .. "/documents" }, { "Desktop", DESKTOP },
+        { "Downloads", home .. "/downloads" },
         { "Computer", PC }, { "Recycle Bin", "::bin" },
     }
     for i = #out, 1, -1 do

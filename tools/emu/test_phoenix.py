@@ -72,7 +72,7 @@ def install(root):
     # Phoenix Software's own apps that moved to the Ember Store (games, Paint): installed
     # here as if from the store, so their tests still run
     store = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(REPO), "emberstorephoenixos"))
-    for app in ("minesweeper", "solitaire", "paint"):
+    for app in ("minesweeper", "solitaire", "paint", "calc", "notes"):
         src = os.path.join(store, "apps", app)
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(root, "opt", app))
@@ -322,8 +322,22 @@ def main():
     # ---- task manager
     menu(e, "Tasks")
     e.run(1.2)
-    check("Settings" in text(e) and "Tasks" in text(e) and "running" in text(e), "Tasks lists running programs")
+    check("Programs (" in text(e) and "Settings" in text(e) and "Background processes" in text(e)
+          and "Phoenix OS (system)" in text(e) and "Busy" in text(e), "Tasks groups programs and background processes, with usage")
     shot(e, "12_tasks")
+
+    # ---- Alt+Tab: hold Alt, Tab steps through the windows, letting go switches
+    e.queue("key", e.E.key_code("leftAlt"), False); e.run(0.05)
+    e.key("tab", settle=0.3)
+    check("Switch to" in text(e) and "Let go to switch" in text(e), "Alt+Tab shows the window switcher")
+    shot(e, "12b_alt_tab")
+    e.queue("key_up", e.E.key_code("leftAlt")); e.run(0.5)
+    check("Switch to" not in text(e) and "Tasks" not in text(e).splitlines()[3], "letting go of Alt switches to the last window")
+    shot(e, "12c_alt_tab_done")
+    # and back again, so the windows are as they were
+    e.queue("key", e.E.key_code("leftAlt"), False); e.run(0.05)
+    e.key("tab", settle=0.3)
+    e.queue("key_up", e.E.key_code("leftAlt")); e.run(0.5)
 
     # ---- editor: Phoenix's own, with a File menu and Ctrl shortcuts
     def ctrl(k):
@@ -482,13 +496,16 @@ def main():
         x, y = hits[-1]
         e.click(x + 3, y + 1, settle=0.4)
 
+    def titled(r, title):  # a title bar row (games have a full screen button between _ and +)
+        return title in r and ("_  +  " in r or "_  #  +  " in r)
+
     def close(title):
         rows = text(e).split("\n")
-        y = next((i for i, r in enumerate(rows) if title in r and "_  +  " in r), None)
+        y = next((i for i, r in enumerate(rows) if titled(r, title)), None)
         check(y is not None, "window '" + title + "' is open")
-        x = rows[y].find("_  +  ", rows[y].find(title)) + 6
+        x = rows[y].rfind("+  ") + 3
         e.click(x + 1, y + 1, settle=0.4)
-        check(not any(title in r and "_  +  " in r for r in text(e).split("\n")), "window '" + title + "' closes")
+        check(not any(titled(r, title) for r in text(e).split("\n")), "window '" + title + "' closes")
 
     menu(e, "Files")
     p = e.find(" Documents")
@@ -696,7 +713,7 @@ def main():
     shot(e, "17e_settings_unlock")
     p = e.find(" Licence ")
     e.click(p[0] + 2, p[1], settle=0.3)
-    check("Licence agreement" in text(e) and "PHOENIX SOFTWARE" in text(e), "Licence shows the agreement")
+    check("Licence agreement" in text(e) and "PHOENIX OS LICENCE" in text(e), "Licence shows the agreement")
     shot(e, "17f_settings_licence")
     p = e.find(" Close ")
     e.click(p[0] + 2, p[1], settle=0.3)
@@ -833,6 +850,27 @@ def main():
     check("Phoenix OS" in text(e) and "Standard 0." in text(e) and "Licence" in text(e)
           and "Rename computer" in text(e), "About: version, specs, rename and the licence")
     shot(e, "34_about")
+    check("Report a problem" in text(e), "About has Report a problem")
+    p = e.find(" Security")
+    check(p, "administrators get a Security page")
+    e.click(p[0] + 1, p[1], settle=0.3)
+    check("[x] Recovery at start-up" in text(e), "Security: the recovery switch")
+    shot(e, "34b_security")
+    p = e.find("Recovery at start-up")
+    e.click(p[0] - 3, p[1], settle=0.4)
+    check("Turn off recovery?" in text(e), "turning recovery off warns first")
+    shot(e, "34c_security_warning")
+    rows = e.screen()
+    y = next(i for i, r in enumerate(rows) if "Cancel" in r)
+    e.click(rows[y].find("Turn off") + 2, y + 1, settle=0.4)
+    check("Recovery is off" in text(e), "and it turns off")
+    check("recovery = false" in open(os.path.join(root, "etc", "system.cfg")).read(), "saved for start-up")
+    p = e.find("Recovery at start-up")
+    e.click(p[0] - 3, p[1], settle=0.4)
+    check("F8 at start-up opens" in text(e) and "recovery = true" in open(os.path.join(root, "etc", "system.cfg")).read(),
+          "and back on again, with no warning")
+    p = e.find(" About")
+    e.click(p[0] + 1, p[1], settle=0.3)
     # an administrator resets olivia's password: she picks a new one (none) at sign-in
     p = e.find(" Users")
     e.click(p[0] + 1, p[1], settle=0.3)
@@ -887,7 +925,7 @@ def main():
     shot(e, "19a_installer_licence")
     p = e.find("\x1f")
     e.click(p[0], p[1], settle=0.2)
-    check("Using it means you agree" in text(e) or "2. Using" in text(e) or "What you can do" in text(e), "the arrow pages through it")
+    check("2. ACCEPTANCE" in text(e) or "3. LICENCE" in text(e) or "4. RESTRICTIONS" in text(e), "the arrow pages through it")
     shot(e, "19a2_installer_licence_scrolled")
     p = e.find(" I agree ")
     e.click(p[0] + 2, p[1], settle=0.5)
@@ -1198,6 +1236,10 @@ def main():
     e.click(gx + 1, p[1], settle=0.2)
     e.click(gx + 1, p[1], settle=0.2)
     check("Game" in text(e), "the arrows step through the icons")
+    p = e.find("Type: Program")
+    check(p, "Add Program asks whether it's a program or a game")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    check("Type: Game" in text(e) and "Windowed" in text(e), "it switches to Game, keeping what was typed")
     shot(e, "26_add_program")
     p = e.find("Windowed")
     e.click(p[0] + 2, p[1], settle=0.2)
@@ -1206,13 +1248,14 @@ def main():
     check(os.path.isfile(os.path.join(big, "opt", "windowed", "main.lua")) and "Installed." in text(e), "Add Program installs from the window")
     game = re.search(r'id = "game".*?icon = (\{.*?\}), iconBig', open(os.path.join(REPO, "lib", "icons.lua"), encoding="latin-1").read())
     check("iconBig" in open(cfg, encoding="latin-1").read(), "with the chosen icon saved")
+    check('group = "Games"' in open(cfg, encoding="latin-1").read() and "Start > Games" in text(e), "a game goes under Games in the Start menu")
     # Change icon from the Start menu (close Add Program first: its list says Windowed too)
     rows = e.screen()
     wy = next(i for i, r in enumerate(rows) if "Add Program" in r and "_  +  " in r)
     e.click(rows[wy].find("_  +  ", rows[wy].find("Add Program")) + 7, wy + 1, settle=0.5)
-    GROUPED["Windowed"] = "Programs"
+    GROUPED["Windowed"] = "Games"
     e.click(3, e.h - 1, settle=0.3)
-    p = e.find("  Programs")
+    p = e.find("  Games")
     e.click(p[0] + 3, p[1], settle=0.3)
     p = e.find("  Windowed")
     e.click(p[0] + 3, p[1], button=2, settle=0.3)
@@ -1312,10 +1355,30 @@ def main():
     e.run(1)
     check("Phoenix Music" in text(e) and " Install " in text(e), "the store lists Phoenix Music")
     check("Official" in text(e), "Phoenix Software's apps have the Official badge")
-    e.key("pageDown", settle=0.2); e.key("pageDown", settle=0.3)
+    for _ in range(6):  # scroll down to the third-party apps
+        if "Unverified" in text(e): break
+        e.key("pageDown", settle=0.3)
     check("Unverified" in text(e), "other people's apps are marked Unverified")
     shot(e, "28c_store_unverified")
-    e.key("home", settle=0.1); e.key("pageUp", settle=0.1); e.key("pageUp", settle=0.1); e.key("pageUp", settle=0.3)
+    def side(label):  # a section in the Store's sidebar (not a badge on a card)
+        rows = e.screen()
+        for y, r in enumerate(rows):
+            i = r[:13].find(label)
+            if i >= 0: return (i + 1, y + 1)
+    p = side("Official")
+    check(p, "the store's sidebar has an Official section")
+    e.click(p[0] + 1, p[1], settle=0.4)
+    check("Made by Phoenix Software" in text(e) and "Phoenix Music" in text(e) and "Unverified" not in text(e),
+          "Official lists Phoenix Software's own apps")
+    shot(e, "28d_store_official")
+    p = side("Verified")
+    e.click(p[0] + 1, p[1], settle=0.4)
+    check("No verified apps yet" in text(e), "Verified says there are none yet")
+    shot(e, "28e_store_verified")
+    p = side("Explore")
+    e.click(p[0] + 1, p[1], settle=0.4)
+    for _ in range(7): e.key("pageUp", settle=0.1)
+    e.run(0.3)
     shot(e, "28_store")
     p = e.find("Phoenix Music")
     e.click(p[0] + 1, p[1], settle=0.5)
@@ -1328,6 +1391,7 @@ def main():
     p = e.find(" Install ")
     e.click(p[0] + 2, p[1], settle=0.5)
     check("Phoenix Music licence" in text(e) and "I agree" in text(e), "installing shows the app's licence first")
+    check("APP LICENCE" in text(e) and "PHOENIX OS LICENCE" not in text(e), "a Store app gets the app licence, not the Phoenix OS one")
     shot(e, "28b_store_licence")
     p = e.find(" I agree ")
     e.click(p[0] + 2, p[1], settle=1.5)
@@ -1342,6 +1406,14 @@ def main():
     # a new version comes out
     with open(os.path.join(music, "version.txt"), "w") as f:
         f.write("3.9.0\nnotes\n")
+    e.run(130)
+    check("App updates available" in text(e) and "Phoenix Music has an" in text(e),
+          "a new version of a Store app pops up a notification")
+    shot(e, "29b_store_update_popup")
+    p = e.find(" Later ")
+    e.click(p[0] + 2, p[1], settle=0.3)
+    e.run(130)
+    check("App updates available" not in text(e), "and after Later it isn't offered again every 2 minutes")
     p = e.find("Installed")
     e.click(p[0] + 1, p[1], settle=0.3)
     check("Phoenix Music" in text(e), "the Installed tab lists it")
@@ -1662,7 +1734,7 @@ def main():
     check(e.E.playing == "C418 - cat", "Play plays it")
     close("This Computer - Files")
 
-    # monitors: Settings > Display, Mirror, Extend, One app
+    # monitors: Settings > Display, Mirror, Extend
     menu(e, "Settings")
     p = e.find(" Display")
     e.click(p[0] + 2, p[1], settle=0.3)
@@ -1671,6 +1743,7 @@ def main():
     e.click(p[0] + 2, p[1], settle=0.5)
     mon = "\n".join(e.monitor_screen("right"))
     check("Use: Mirror" in text(e) and "Display" in mon and " Phoenix " in mon, "Mirror shows the main screen on the monitor")
+    check("Best fit: 6x3" in text(e), "Mirror says which monitor size fits best")
     if SHOTS:
         e.png_monitor("right", os.path.join(SHOTS, "45_monitor_mirror.png"))
     shot(e, "45_display_mirror")
@@ -1680,6 +1753,8 @@ def main():
     e.touch("right", mrows[my].find(" Phoenix ") + 3, my + 1, settle=0.3)
     check("Sign out" in text(e), "tapping the mirrored Start button opens the Start menu")
     e.click(30, 5, settle=0.2)
+    mb = e.dump_monitor("right")[2]
+    check(not any("f" in r for r in mb[:1] + mb[-1:]), "the border round a mirrored screen is the desktop colour, not black")
     p = e.find(" Use: Mirror ")
     e.click(p[0] + 2, p[1], settle=0.5)
     check("Use: Extend" in text(e) and "Side: Right" in text(e), "Extend makes it a second desktop")
@@ -1703,18 +1778,24 @@ def main():
     my = next(i for i, r in enumerate(mrows) if "Calculator" in r)
     e.touch("right", mrows[my].find("\x1b") + 1, my + 1, settle=0.5)
     check("Calculator" in text(e) and "Calculator" not in "\n".join(e.monitor_screen("right")), "the arrow on the monitor brings it back")
+    # or from the taskbar: right-click > Move to this screen
+    rows = e.dump()[0]
+    y = next(i for i, r in enumerate(rows) if "Calculator" in r)
+    e.click(rows[y].find("\x1a") + 1, y + 1, settle=0.5)
+    check("Calculator" in "\n".join(e.monitor_screen("right")), "(sent back out to the monitor)")
+    x = T_button = taskbutton(e, "C")
+    e.click(x + 2, e.h, button=2, settle=0.3)
+    p = e.find("Move to this screen")
+    check(p, "the taskbar menu offers Move to this screen for a window on a monitor")
+    e.click(p[0] + 1, p[1], settle=0.5)
+    check("Calculator" not in "\n".join(e.monitor_screen("right")), "and it brings the window back")
     close("Calculator")
     menu(e, "Settings")
     p = e.find(" Display")
     e.click(p[0] + 2, p[1], settle=0.3)
     p = e.find(" Use: Extend ")
     e.click(p[0] + 2, p[1], settle=1)
-    check("Use: One app" in text(e) and "App: Calculator" in text(e), "One app shows an app on the monitor")
-    mon = "\n".join(e.monitor_screen("right"))
-    check(" = " in mon and "Calculator" not in mon, "the app fills the monitor, no title bar")
-    if SHOTS:
-        e.png_monitor("right", os.path.join(SHOTS, "47_monitor_app.png"))
-    shot(e, "47_display_app")
+    check("Use: Off" in text(e), "after Extend comes Off (One app is gone)")
     close("Settings")
 
     # ---- 0.4.3: Devices, Event Viewer, Minesweeper, Solitaire, Sticky Notes
@@ -1751,6 +1832,19 @@ def main():
 
     menu(e, "Minesweeper")
     check("Dig" in text(e) and "New" in text(e) and "Easy" in text(e), "Minesweeper opens")
+    # games get a full screen button: the taskbar goes, the title bar stays
+    rows = e.dump()[0]
+    ty = next(i for i, r in enumerate(rows) if "Minesweeper" in r)
+    fx = rows[ty].find("\x18")
+    check(fx >= 0, "a game's title bar has a full screen button")
+    e.click(fx + 1, ty + 1, settle=0.5)
+    check(not desktop(e) and "Minesweeper" in text(e).split("\n")[0], "full screen hides the taskbar and keeps the title bar on top")
+    shot(e, "53b_game_fullscreen")
+    rows = e.dump()[0]
+    fx = rows[0].find("\x19")
+    check(fx >= 0, "with a button to come out of it")
+    e.click(fx + 1, 1, settle=0.5)
+    check(desktop(e), "and the taskbar comes back")
     rows = e.dump()[2]
     by = next(i for i, r in enumerate(rows) if "55dd55dd" in r or "dd55dd55" in r)
     bx = min(x for x in (rows[by].find("55dd55dd"), rows[by].find("dd55dd55")) if x >= 0)

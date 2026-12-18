@@ -8,6 +8,8 @@ local pages = { "Personalise", "Users", "Updates", "Display" }
 -- CraftOS-PC (the PC and phone app) can add pretend peripherals, so there's a Devices page there
 pages[#pages + 1] = "Devices" -- what's attached; dev builds in CraftOS-PC can add pretend ones too
 pages[#pages + 1] = "Storage" -- what's using the disk
+pages[#pages + 1] = "Sharing" -- sending files between computers
+if admin then pages[#pages + 1] = "Security" end -- admins only
 pages[#pages + 1] = "About" -- always last
 local function pageOf(name)
     for i, n in ipairs(pages) do if n == name then return i end end
@@ -125,6 +127,14 @@ local function unlockButton(x, y)
 end
 
 -- The Phoenix Software licence, to read any time.
+-- Report a problem: the GitHub Issues page, in Firebird if it's installed.
+local ISSUES = "https://github.com/MADDXSTUDIOS/Phoenix-OS/issues"
+local function reportProblem()
+    if phoenix.launch("firebird", ISSUES) then return end
+    ui.message(t, "Report a problem", "Report problems on GitHub:\n" .. ISSUES ..
+        "\n\nGet the Firebird browser from the Ember Store to open it from here.")
+end
+
 local function showLicence()
     local text = phoenix.eula()
     ui.document(t, "Licence agreement", text or "The licence file is missing.")
@@ -172,10 +182,11 @@ build[1] = function(x, w)
         form:add(ui.label({ x = x, y = 5 + n, text = row[1], fg = colors.gray }))
         form:add(ui.label({ x = x + 10, y = 5 + n, w = w - 10, text = row[2] }))
     end
-    form:add(ui.button({ x = x + 18, y = 13, text = "Licence", onClick = showLicence }))
-    if not admin then unlockButton(x, 13) end
+    form:add(ui.button({ x = x + 18, y = 12, text = "Licence", onClick = showLicence }))
+    form:add(ui.button({ x = x, y = 13, text = "Report a problem", onClick = reportProblem }))
+    if not admin then unlockButton(x, 12) end
     if admin then
-        form:add(ui.button({ x = x, y = 13, text = "Rename computer", onClick = function()
+        form:add(ui.button({ x = x, y = 12, text = "Rename computer", onClick = function()
             local name = ui.prompt(t, "Rename computer", "Computer name:", i.label or "")
             if name then
                 local ok, err = phoenix.system.setLabel(name:match("%S") and name or nil)
@@ -204,7 +215,7 @@ local function describe(name)
         local mw, mh = call("getSize")
         add((call("isColour") and "Advanced monitor" or "Monitor (no colour)") .. ", " .. tostring(mw) .. " x " .. tostring(mh))
         local d = phoenix.display.get()
-        for _, m in ipairs(d) do if m.side == name then add("Phoenix uses it: " .. ({ off = "not used", mirror = "Mirror", extend = "Extend", app = "One app" })[m.mode]) end end
+        for _, m in ipairs(d) do if m.side == name then add("Phoenix uses it: " .. ({ off = "not used", mirror = "Mirror", extend = "Extend" })[m.mode] or "not used") end end
     elseif kind == "drive" then
         if call("hasAudio") then add("Music disc: " .. tostring(call("getAudioTitle")))
         elseif call("hasData") then
@@ -331,13 +342,48 @@ build[5] = function(x, w, h)
 end
 
 -- Display: what each attached monitor is used for (Off / Mirror / Extend / App).
-local MODES = { "off", "mirror", "extend", "app" }
-local MODE_NAME = { off = "Off", mirror = "Mirror", extend = "Extend", app = "One app" }
+local mirrorFit
+-- Which monitor sizes (in blocks) show this screen mirrored with the least border.
+-- CC works out a monitor's size in characters from its blocks and text size (see
+-- ServerMonitor in CC: Tweaked); text sizes go in steps, so only some sizes fit well.
+function mirrorFit()
+    local i = phoenix.system.info()
+    local W, H = i.width, i.height
+    local good = {}
+    for bx = 1, 8 do
+        for by = 1, 6 do
+            for s = 5, 0.5, -0.5 do
+                local mw = math.floor((bx - 0.3125) / (s * 6 / 64) + 0.5)
+                local mh = math.floor((by - 0.3125) / (s * 9 / 64) + 0.5)
+                if mw >= W and mh >= H then
+                    local fill = (W * H) / (mw * mh)
+                    if fill >= 0.7 then good[#good + 1] = { bx = bx, by = by, s = s, fill = fill } end
+                    break
+                end
+            end
+        end
+    end
+    if #good == 0 then return nil end
+    local function name(g) return g.bx .. "x" .. g.by end
+    -- the closest fit, and the one with the biggest text
+    table.sort(good, function(a, b)
+        if a.fill ~= b.fill then return a.fill > b.fill end
+        return a.bx * a.by < b.bx * b.by
+    end)
+    local small = good[1]
+    local big = small
+    for _, g in ipairs(good) do
+        if g.s > big.s or (g.s == big.s and g.fill > big.fill) then big = g end
+    end
+    return name(small), name(big)
+end
+
+local MODES = { "off", "mirror", "extend" }
+local MODE_NAME = { off = "Off", mirror = "Mirror", extend = "Extend" }
 local MODE_TEXT = {
     off = "Not used.",
     mirror = "Shows this screen. Tap it like a touchscreen.",
     extend = "A second desktop. Send windows there with the arrow on their title bar.",
-    app = "Shows one app full screen.",
 }
 local displaySel
 build[6] = function(x, w, h)
@@ -368,6 +414,15 @@ build[6] = function(x, w, h)
     for i, l in ipairs(ui.wrap(MODE_TEXT[m.mode], w)) do
         if i <= 2 then form:add(ui.label({ x = x, y = y + i - 1, w = w, text = l, fg = colors.gray })) end
     end
+    if m.mode == "mirror" then
+        local best, big = mirrorFit()
+        local tip = best and ("Best fit: " .. best .. " monitor" .. (big and big ~= best and (", or " .. big .. " for bigger text") or ""))
+        if tip then
+            for i, l in ipairs(ui.wrap(tip, w)) do
+                if i <= 2 then form:add(ui.label({ x = x, y = y + 1 + i, w = w, text = l, fg = colors.blue })) end
+            end
+        end
+    end
     if not admin then
         unlockButton(x, h - 1)
         return
@@ -382,24 +437,11 @@ build[6] = function(x, w, h)
         local i = 1
         for n, mode in ipairs(MODES) do if mode == m.mode then i = n end end
         local nextMode = MODES[i % #MODES + 1]
-        local app = m.app
-        if nextMode == "app" and not app then app = "calc" end
-        set({ mode = nextMode, pos = m.pos, app = app })
+        set({ mode = nextMode, pos = m.pos })
     end }))
     if m.mode == "extend" then
         form:add(ui.button({ x = x, y = h - 3, text = "Side: " .. (m.pos == "left" and "Left" or "Right"), onClick = function()
-            set({ mode = m.mode, pos = m.pos == "left" and "right" or "left", app = m.app })
-        end }))
-    elseif m.mode == "app" then
-        local apps = {}
-        for _, a in ipairs(phoenix.apps()) do if not a.hidden then apps[#apps + 1] = a end end
-        local name = m.app
-        for _, a in ipairs(apps) do if a.id == m.app then name = a.name end end
-        form:add(ui.button({ x = x, y = h - 3, text = "App: " .. tostring(name), onClick = function()
-            local i = 0
-            for n, a in ipairs(apps) do if a.id == m.app then i = n end end
-            local nxt = apps[i % #apps + 1]
-            set({ mode = "app", pos = m.pos, app = nxt and nxt.id })
+            set({ mode = m.mode, pos = m.pos == "left" and "right" or "left" })
         end }))
     end
 end
@@ -683,6 +725,56 @@ build[4] = function(x, w, h)
     end })) end
 end
 
+-- Security (admins only): whether F8 at start-up can get into the recovery shell.
+build[8] = function(x, w, h)
+    heading(x, "Security")
+    local on = phoenix.system.recovery()
+    local box
+    box = form:add(ui.checkbox({
+        x = x, y = 4, text = "Recovery at start-up", value = on,
+        onChange = function(_, v)
+            if not v then
+                local pick = ui.message(t, "Turn off recovery?",
+                    "Nobody will be able to press F8 at start-up to get into CraftOS, you included. " ..
+                    "If Phoenix OS ever stops starting, there won't be a way in to fix it.",
+                    { "Turn off", "Cancel" })
+                if pick ~= 1 then box.value = true; rebuild() return end
+            end
+            local ok, err = phoenix.system.setRecovery(v)
+            if not ok then ui.message(t, "Settings", err) end
+            rebuild()
+        end,
+    }))
+    local text = on
+        and "F8 at start-up opens the recovery shell. An administrator has to sign in to use it."
+        or "Recovery is off. F8 at start-up does nothing."
+    local lines = ui.wrap(text, w - 4)
+    for n, line in ipairs(lines) do form:add(ui.label({ x = x + 4, y = 5 + n, w = w - 4, text = line, fg = colors.gray })) end
+end
+
+-- Sharing: whether nearby Phoenix computers can send this user files.
+build[9] = function(x, w, h)
+    heading(x, "Sharing")
+    local st = phoenix.share.status()
+    form:add(ui.checkbox({
+        x = x, y = 4, text = "Receive files", value = st.receiving,
+        onChange = function(_, v) phoenix.share.setReceiving(v) rebuild() end,
+    }))
+    local text = st.receiving
+        and "Nearby Phoenix computers can offer you files. You accept or decline each one; they go in Downloads."
+        or "Nobody can send you files. You can still send them."
+    local y = 6
+    for _, line in ipairs(ui.wrap(text, w)) do
+        form:add(ui.label({ x = x, y = y, w = w, text = line, fg = colors.gray }))
+        y = y + 1
+    end
+    y = y + 1
+    form:add(ui.label({ x = x, y = y, w = w, text = "Shows as: " .. st.name }))
+    form:add(ui.label({ x = x, y = y + 1, w = w,
+        text = st.modem and "Modem: attached" or "Modem: none (needs a wireless modem)", fg = st.modem and colors.green or colors.red }))
+    form:add(ui.label({ x = x, y = y + 2, w = w, text = "Up to " .. math.floor(st.max / 1024) .. " KB at a time", fg = colors.gray }))
+end
+
 rebuild = function()
     local w, h = t.getSize()
     form:clear()
@@ -700,7 +792,7 @@ rebuild = function()
         onSelect = function(_, i)
             if i ~= page then page = i; rebuild() end
         end }))
-    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6, Storage = 7 })[pages[page]]](NAV + 3, w - NAV - 4, h)
+    build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6, Storage = 7, Security = 8, Sharing = 9 })[pages[page]]](NAV + 3, w - NAV - 4, h)
     form:setFocus(nav)
 end
 

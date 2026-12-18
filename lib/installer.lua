@@ -276,6 +276,7 @@ function I.installApp(app, progress)
         maximised = app.maximised, minW = app.minW, minH = app.minH,
         group = type(app.group) == "string" and app.group or nil,
         short = type(app.short) == "string" and app.short or nil,
+        style = app.style == "bare" and "bare" or nil,
         -- a Shell tool: run by typing its command in Shell, not from the Start menu
         tool = app.kind == "tool" or nil,
         command = app.kind == "tool" and type(app.command) == "string" and app.command:match("^[%w_%-]+$") and app.command or nil,

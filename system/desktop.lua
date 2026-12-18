@@ -622,6 +622,17 @@ local function appMenu(x, y, id, wins)
             })
         end }
     end
+    -- windows out on a monitor (Extend): bring them back here
+    local away = {}
+    for _, win in ipairs(wins or {}) do if win.mon then away[#away + 1] = win end end
+    if #away > 0 then
+        items[#items + 1] = { text = "Move to this screen", action = function()
+            for _, win in ipairs(away) do
+                sys.wm.moveWindow(win, nil)
+                sys.wm.focusWindow(win)
+            end
+        end }
+    end
     if wins and #wins > 0 then
         items[#items + 1] = { text = #wins > 1 and "Close all windows" or "Close window", action = function()
             for _, win in ipairs(wins) do if win.proc then K.kill(win.proc) end end

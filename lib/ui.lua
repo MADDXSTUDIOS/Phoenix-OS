@@ -782,6 +782,29 @@ function ui.message(t, title, text, buttons)
     return ui.run(form)
 end
 
+-- ui.choose(target, title, text, items, okLabel) -> index of the item picked, or nil.
+-- items are list items (text, or { text =, fg = }); double-tap or Enter picks too.
+function ui.choose(t, title, text, items, okLabel)
+    okLabel = okLabel or "OK"
+    local W, H = t.getSize()
+    local lines = text and ui.wrap(text, math.max(10, W - 6)) or {}
+    local lh = math.max(1, math.min(#items, H - #lines - 7))
+    local body = {}
+    for _, l in ipairs(lines) do body[#body + 1] = l end
+    for _ = 1, lh + 1 do body[#body + 1] = "" end
+    local form, x, y, w, h = box(t, title, body, 1, 34)
+    local list = form:add(ui.list({ x = x + 2, y = y + #lines + 2, w = w - 4, h = lh, items = items,
+        sel = #items > 0 and 1 or 0, bg = colors.lightGray,
+        onOpen = function(_, i) form.result = i; form.done = true end }))
+    local function ok()
+        if list.sel > 0 then form.result = list.sel; form.done = true end
+    end
+    form:add(ui.button({ x = x + w - #okLabel - 16, y = y + h - 2, w = #okLabel + 4, text = okLabel, bg = colors.blue, fg = colors.white, onClick = ok }))
+    form:add(ui.button({ x = x + w - 11, y = y + h - 2, w = 10, text = "Cancel", onClick = function() form.done = true end }))
+    form:setFocus(list)
+    return ui.run(form)
+end
+
 -- ui.prompt(target, title, label, default, mask) -> text, or nil if cancelled
 function ui.prompt(t, title, label, default, mask)
     local form, x, y, w, h = box(t, title, { label, "" }, 1, 30)

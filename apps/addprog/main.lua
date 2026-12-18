@@ -8,6 +8,7 @@ local form = ui.form(t)
 local source, name, desktop, list, status
 local installed = {}
 local iconChoice = 1 -- 1 = letter tile, then the built-in set
+local isGame = false -- Program or Game: which part of the Start menu it goes in
 
 local function refresh()
     installed = installer.list()
@@ -26,16 +27,17 @@ local function add()
     say("Downloading...", colors.gray)
     form:draw()
     local iconId = iconChoice > 1 and icons.set[iconChoice - 1].id or nil
-    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId })
+    local group = isGame and "Games" or nil
+    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group })
     if not id and why == "exists" then
         if ui.message(t, "Add Program", err .. ". Replace it?", { "Replace", "Cancel" }) ~= 1 then
             say("Nothing changed.")
             return
         end
-        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, replace = true })
+        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, replace = true })
     end
     if id then
-        say("Installed. It's in Start > Programs.", colors.green)
+        say("Installed. It's in Start > " .. (isGame and "Games" or "Programs") .. ".", colors.green)
         source.value, name.value = "", ""
         refresh()
     else
@@ -53,7 +55,8 @@ local function remove()
     end
 end
 
-local function layout()
+local layout
+function layout()
     local w, h = t.getSize()
     form:clear()
     form:add(ui.label({ x = 2, y = 1, text = "Pastebin code, link or a file" }))
@@ -97,7 +100,14 @@ local function layout()
     form:add(ui.button({ x = 7, y = 7, text = "<", onClick = function() iconChoice = (iconChoice - 2) % count + 1 end }))
     form:add(ui.button({ x = 16, y = 7, text = ">", onClick = function() iconChoice = iconChoice % count + 1 end }))
     form:add(preview)
-    desktop = form:add(ui.checkbox({ x = 2, y = 10, text = "Put it on the desktop", value = false }))
+    desktop = form:add(ui.checkbox({ x = 2, y = 10, text = "On the desktop", value = desktop and desktop.value or false }))
+    -- tap to switch between Program and Game
+    form:add(ui.button({ x = 22, y = 10, text = "Type: " .. (isGame and "Game" or "Program"), onClick = function()
+        isGame = not isGame
+        local keep = { source.value, name.value }
+        layout()
+        source:set(keep[1]) name:set(keep[2])
+    end }))
     form:add(ui.label({ x = 2, y = 12, text = "Installed programs" }))
     list = form:add(ui.list({ x = 2, y = 13, w = w - 13, h = math.max(1, h - 14), onOpen = function()
         local app = installed[list.sel]

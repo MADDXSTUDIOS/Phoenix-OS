@@ -554,6 +554,72 @@ return function(py, cfg)
         for _, pg in ipairs(d.out) do all[#all + 1] = pg end
         return all
     end
+    -- modems: cfg.modems = { side = true }. What's transmitted is kept, written out as
+    -- text, so a test can hand it to another emulated computer (E.modemTake / E.modemGive).
+    local function ser(v)
+        local ty = type(v)
+        if ty == "string" then return (("%q"):format(v):gsub("\\\n", "\\n")) end
+        if ty == "number" or ty == "boolean" or ty == "nil" then return tostring(v) end
+        if ty == "table" then
+            local out = {}
+            for k, x in pairs(v) do
+                if type(x) ~= "function" then out[#out + 1] = "[" .. ser(k) .. "]=" .. ser(x) end
+            end
+            return "{" .. table.concat(out, ",") .. "}"
+        end
+        return "nil"
+    end
+    -- cfg.wired = { side = { "monitor_0", "printer_1", ... } }: a wired modem with those
+    -- peripherals on its network, found the way real CC finds them (getNamesRemote...).
+    local function newModem(side, network)
+        local d = { open = {}, sent = {} }
+        local t = {}
+        function t.open(ch) d.open[ch] = true end
+        function t.close(ch) d.open[ch] = nil end
+        function t.closeAll() d.open = {} end
+        function t.isOpen(ch) return d.open[ch] == true end
+        function t.isWireless() return network == nil end
+        if network then
+            local on = {}
+            for _, n in ipairs(network) do on[n] = true end
+            function t.getNamesRemote() local out = {} for _, n in ipairs(network) do out[#out + 1] = n end return out end
+            function t.isPresentRemote(n) return on[n] == true and periphs[n] ~= nil end
+            function t.getTypeRemote(n) return on[n] and periphs[n] and periphs[n].type end
+            function t.hasTypeRemote(n, ty) if on[n] and periphs[n] then return periphs[n].type == ty end return nil end
+            function t.getMethodsRemote(n) return on[n] and periphs[n] and periphs[n].methods end
+            function t.callRemote(n, method, ...)
+                if not (on[n] and periphs[n]) then error("No peripheral attached", 2) end
+                return periphs[n].call(method, ...)
+            end
+            function t.getNameLocal() return "computer_0" end
+        end
+        function t.transmit(ch, reply, msg) d.sent[#d.sent + 1] = ser({ ch, reply, msg }) end
+        local methods = {}
+        for k in pairs(t) do methods[#methods + 1] = k end
+        periphs[side] = { type = "modem", call = function(method, ...)
+            local f = t[method]
+            if not f then error("No such method " .. tostring(method), 2) end
+            return f(...)
+        end, methods = methods, modem = d, hub = network ~= nil }
+    end
+    if cfg.modems then for side in pairs(cfg.modems) do newModem(side) end end
+    if cfg.wired then for side, names in pairs(cfg.wired) do
+        local list = {}
+        for _, n in pairs(names) do list[#list + 1] = n end
+        table.sort(list)
+        newModem(side, list)
+    end end
+    function E.modemTake(side)
+        local d = periphs[side].modem
+        local out = d.sent
+        d.sent = {}
+        return table.concat(out, "\n")
+    end
+    function E.modemGive(side, text, distance)
+        local d = periphs[side].modem
+        local m = load("return " .. text)()
+        if d.open[m[1]] then E.queue[#E.queue + 1] = table.pack("modem_message", side, m[1], m[2], m[3], distance or 5) end
+    end
     function E.setDisk(side, info)
         local p = periphs[side]
         if not p or not p.drive then error("no drive on " .. tostring(side)) end
@@ -577,12 +643,20 @@ return function(py, cfg)
     end
 
     local pern = {}
-    function pern.isPresent(s) return periphs[s] ~= nil end
-    function pern.getType(s) return periphs[s] and periphs[s].type end
-    function pern.hasType(s, ty) if periphs[s] then return periphs[s].type == ty end return nil end
-    function pern.getMethods(s) return periphs[s] and periphs[s].methods end
+    local function local_(s) return periphs[s] ~= nil and not tostring(s):find("_%d+$") end
+    function pern.isPresent(s) return local_(s) end
+    function pern.getType(s)
+        if not local_(s) then return nil end
+        if periphs[s].hub then return periphs[s].type, "peripheral_hub" end
+        return periphs[s].type
+    end
+    function pern.hasType(s, ty)
+        if not local_(s) then return nil end
+        return periphs[s].type == ty or (ty == "peripheral_hub" and periphs[s].hub == true)
+    end
+    function pern.getMethods(s) return local_(s) and periphs[s].methods or nil end
     function pern.call(s, method, ...)
-        local p = periphs[s]
+        local p = local_(s) and periphs[s]
         if not p then error("No peripheral attached", 2) end
         return p.call(method, ...)
     end

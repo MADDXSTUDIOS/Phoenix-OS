@@ -30,7 +30,7 @@ LOW_CHARS = {
 
 class Emu:
     def __init__(self, lua_dir, root, w=51, h=19, colour=True, computer_id=0, http_dir=None,
-                 http_prefix=None, http_map=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None, printers=None):
+                 http_prefix=None, http_map=None, capacity=1000000, http_delay=None, speaker=None, monitors=None, drives=None, printers=None, modems=None, wired=None):
         """lua_dir: CC:Tweaked's data/computercraft/lua folder (holds bios.lua and rom/)."""
         self.w, self.h = w, h
         self.lua_dir = os.path.abspath(lua_dir)
@@ -77,6 +77,10 @@ class Emu:
             cfg["monitors"] = L.table_from({k: L.table_from(list(v)) for k, v in monitors.items()})
         if drives:
             cfg["drives"] = L.table_from({k: True for k in drives})
+        if wired:
+            cfg["wired"] = L.table_from({k: L.table_from(list(v)) for k, v in wired.items()})
+        if modems:
+            cfg["modems"] = L.table_from({k: True for k in modems})
         if printers:
             cfg["printers"] = L.table_from({k: L.table_from(v) for k, v in printers.items()})
         custom_map = http_map
@@ -191,6 +195,15 @@ class Emu:
         """Refill a printer's paper or ink, or take the pages out of its tray."""
         self.E.setPrinter(side, self.lua.table_from({"paper": paper, "ink": ink, "take": take}))
         self.run(settle)
+
+    def modem_take(self, side):
+        """Everything this computer's modem has sent since last time, as text lines."""
+        text = self.E.modemTake(side)
+        return [l for l in text.split("\n") if l]
+
+    def modem_give(self, side, line, distance=5):
+        """Hand a message sent by another emulated computer to this one's modem."""
+        self.E.modemGive(side, line, distance)
 
     def printed(self, side):
         """Every page a printer has printed: a list of (title, text)."""
