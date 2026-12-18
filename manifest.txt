@@ -1,6 +1,6 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 0.5.0-dev
-# build = c18e13bd2b5f32f7
+# build = 0048c399c9637a24
 # hash startup.lua 4836be490f96587e
 # hash system/boot.lua d6d106bf210e0da7
 # hash system/desktop.lua f39e357ce900fbc5
@@ -22,7 +22,7 @@
 # hash lib/printing.lua 7be82f0c18e6c599
 # hash lib/sha256.lua 8f14e52c9a86176f
 # hash lib/trash.lua a8b47d347984d557
-# hash lib/ui.lua 061623861844ad63
+# hash lib/ui.lua c61ddadf842beffb
 # hash lib/update.lua 84cf8424a45fe9bd
 # hash apps/addprog/app.cfg 06a9df36e107a9e1
 # hash apps/addprog/main.lua 590072a940f9e48a

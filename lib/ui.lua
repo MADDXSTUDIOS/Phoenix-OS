@@ -222,9 +222,15 @@ function List:draw(t, form, focused)
         if it then
             if type(it) == "table" then text, fg, icon, iconFg = it.text, it.fg or fg0, it.icon, it.iconFg else text = it end
             if idx == self.sel then
-                bg = focused and colors.blue or colors.lightGray
-                fg = focused and colors.white or colors.black
-                if focused then iconFg = colors.white end
+                -- the picked row always stands out: blue while the list has the keyboard,
+                -- otherwise grey (darker grey on a list that's light grey already)
+                if focused then
+                    bg, fg, iconFg = colors.blue, colors.white, colors.white
+                elseif bg0 == colors.lightGray then
+                    bg, fg, iconFg = colors.gray, colors.white, iconFg and colors.white
+                else
+                    bg, fg = colors.lightGray, colors.black
+                end
             end
         end
         t.setCursorPos(self.x, self.y + i)
