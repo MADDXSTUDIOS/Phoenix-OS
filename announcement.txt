@@ -1,5 +1,8 @@
-# id = test-2026-12-18-b
-# title = Second test
-# until = 2026-12-20
-Second test message from Phoenix Software.
-This one should turn up while you're already signed in.
+# id = xmas holidays 2026
+# title = Merry Christmas and Happy Holidays!
+# until = 2027-01-02
+Merry Christmas, happy holidays and a happy New Year!
+
+We're working really hard to make sure that Phoenix OS is the best it could be. we hope that you enjoy what we've done so far
+
+From everyone at Phoenix Software.

@@ -1,4 +1,19 @@
-# id = 0.5.0
+# id = 1.0.0
+## 1.0.0
+Phoenix OS 1.0.0 is the first full release.
+- Your Desktop folder now shows on the desktop: anything you save or drop in it (files and folders) appears straight away. Every account gets Desktop, Documents and Downloads folders.
+- Files: Add to desktop (it was Create shortcut) works for folders too, and you can right-click a place down the side to add it. Right-click a text file and pick Print... to print it.
+- The printer icon by the clock shows whenever a printer is attached (by cable too): grey when it's idle, white while printing, orange if it's stuck.
+- In the Shell, print says how many copies, and tells you straight away if the printer is out of ink or paper. cd doesn't mind capitals any more.
+- The volume slider is on a curve, so 50% sounds about half as loud.
+- The sign-in screen shows the Phoenix OS edition and version under the computer's name.
+- Settings > Updates shows when your build was made. Check looks for app updates too. Updates turn up sooner after they're released.
+- Pressed F8 by mistake? Leave the name empty at the recovery sign-in to carry on into Phoenix.
+- Ctrl+Tab no longer gets stuck on screen if you hold it or tap it quickly.
+- Two monitors extended on the same side: the second one shows a copy of the first.
+- File Share shows each computer's ID next to its name. Long file paths in Editor and Text Viewer are cut from the start, so you see the file name.
+- Report a problem (Settings > About) opens a page saying how.
+
 ## 0.5.0
 - Files has a new look, like Windows: back, forward and up, an address bar you can tap, a command bar, places down the side on bigger windows, and coloured icons for each kind of file. The Open and Save boxes match it.
 - Taskbar: programs show as icons (a letter on the program's colour on a normal screen). Pinned programs light up when they're open instead of getting a second button. Several windows of one program share one button: tap it to pick which. Right-click a program to close it.

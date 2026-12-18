@@ -1,6 +1,7 @@
 -- Phoenix OS installer.
---   wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua dev
--- (main's installer hands over to this one). The computer then keeps updating
+--   wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua      (releases)
+--   wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua dev  (development builds)
+-- The computer then keeps updating
 -- from the branch it was installed from.
 --
 -- Shows a full-screen installer: confirm, the licence (I agree / Decline), download

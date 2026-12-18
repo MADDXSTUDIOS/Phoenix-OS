@@ -1,37 +1,41 @@
 # Phoenix OS
 
-A Windows-style desktop operating system for CC:Tweaked advanced computers
-(Minecraft 1.21.1). This is the `dev` branch: **Phoenix OS Standard 0.4.3-dev**.
+A Windows-style desktop operating system for CC: Tweaked **advanced computers**
+(Minecraft 1.21.1), by Phoenix Software. Current release: **Phoenix OS Standard 1.0.0**.
 
-## What's in it
-
-- **Desktop:** icons, right-click menus, wallpapers (or a plain colour), a taskbar with
-  pinned programs, network and sound icons, and a volume slider for every program's sound.
-- **Big screen mode** for screens bigger than a standard computer (the Workstation's
-  102x38): taller taskbar, bigger icons, roomier windows. Settings > Personalise.
-- **Files** with cut/copy/paste, rename, shortcuts and a Recycle Bin.
-- **Editor** and **Text Viewer**, **Shell**, **Tasks**, **Settings**, user accounts.
-- **Calculator** and **Paint** (saves `.nfp`, the same as CraftOS's `paint`); Settings > About for
-  the version, system details and the licence.
-- **Ember Store** for installing apps (the list lives in
-  [EmberStorePhoenixOS](https://github.com/MADDXSTUDIOS/EmberStorePhoenixOS)), and
-  **Add Program** for anything on Pastebin or a link.
-- **Updates** from GitHub, from Settings or the Shell.
-
-Development builds (version ending in `-dev`) also have branch switching and touch-screen
-help for testing in the CraftOS-PC phone app; release builds leave those out.
+Website: <https://phoenixsoftwaremx.github.io/phoenix/>
 
 ## Install
 
-Phoenix OS isn't released yet: `main` only shows an "under development" screen.
-To install this development build on an **Advanced Computer**, run:
+On an **Advanced Computer**, run:
 
 ```
-wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua dev
+wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua
 ```
 
-It downloads the OS, restarts, and asks you to create the administrator account.
-The computer then keeps updating from `dev`.
+Agree to the licence and the computer restarts into first-run setup, where you make the
+administrator account. It keeps itself up to date from then on.
+
+Help pages: <https://phoenixsoftwaremx.github.io/phoenix/help/>
+Report a problem: [Issues](https://github.com/MADDXSTUDIOS/Phoenix-OS/issues)
+
+## What's in it
+
+- **Desktop:** icons, wallpapers, a taskbar with pinned programs, a Start menu, a tray with
+  network, sound, printer and notifications, and Ctrl+Tab to switch windows.
+- **Windows** you can move, resize, minimise, maximise, and send to an extended monitor.
+- **Accounts:** administrators, standard users and a guest account, a lock screen,
+  administrator approval (UAC) and a recovery mode.
+- **Apps:** Files (with File Share between computers), Editor, Text Viewer, Shell, Settings,
+  Task Manager, Event Viewer, Print queue and Help.
+- **Ember Store** for more apps (Calculator, Sticky Notes, Paint, games...), and **Add Program**
+  for anything on Pastebin or a link.
+- **Monitors** (mirror or extend), **printers**, **floppies**, speakers, and devices on a cable
+  network, with names of your own.
+- **Updates** straight from GitHub.
+
+Development builds (version ending in `-dev`) live on the `dev` branch and may break:
+`wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua dev`
 
 ## Updating
 
@@ -51,13 +55,12 @@ Every change pushed to GitHub counts as an update, even without a new version nu
 because each release has a build code made from all of its files. To test work in
 progress on another branch, point a computer at it with `update branch <name>` in the
 Shell (or the Branch button in Settings). `update force` reinstalls even when it's already
-up to date. Until the first release, `main` has nothing to update from, so stay on `dev`.
+up to date.
 
 ## Versions and branches
 
-- `main` holds releases only. Until the first one it's a placeholder (README plus an installer
-  that shows "under development"); normal computers will update from here once it's released.
-- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `0.2.1-dev`.
+- `main` holds releases only; normal computers update from here.
+- `dev` is work in progress and carries the next version with `-dev` on the end, e.g. `1.0.1-dev`.
 - Version numbers are `major.minor.patch`: the patch number goes up with each batch of
   changes, the minor number for a big set of features, and the major number at 1.0, the
   first full release. `system/whatsnew.txt` holds the notes shown after an update; change
@@ -65,8 +68,8 @@ up to date. Until the first release, `main` has nothing to update from, so stay 
   Install a test computer from it with the `install.lua dev` command above.
 - Builds handed to other people to test get `-alpha.1`, `-alpha.2` (rough, things missing),
   then `-beta.1`... (feature-complete, bug fixing).
-- To release: drop the tag in `system/boot.lua`, rebuild the manifest, merge `dev` into `main`
-  (replacing the placeholder installer and README with dev's), then bump dev to the next `-dev` version.
+- To release: drop the tag in `system/boot.lua`, rebuild the manifest, merge `dev` into `main`,
+  then bump dev to the next `-dev` version.
 
 **Before committing changes to the OS, run `python3 tools/mkmanifest.py`** so the
 file list and build code are current, otherwise computers won't see the update.
@@ -100,8 +103,8 @@ A standard (non-advanced) computer, turtle or pocket computer shows a
 - **Passwords:** an account can have no password (it signs in with a tap). An administrator can
   reset someone's password from Settings > Users; they choose a new one at their next sign-in.
 - **Monitors** (Settings > Display): Mirror (the main screen, tap to use it), Extend (a second
-  desktop: the arrow on a title bar sends a window over, or drag it off the side), or One app
-  full screen. Saved in `/etc/display.cfg`.
+  desktop: the arrow on a title bar sends a window over, or drag it off the side). A second
+  monitor extended on the same side copies the first. Saved in `/etc/display.cfg`.
 - **This Computer** in Files: your folders, storage, floppies (Eject, Rename) and music discs
   (Play), with a popup when a disk goes in.
 - **Hardening:** recovery needs an administrator; floppies can't run a startup file instead of
@@ -163,8 +166,7 @@ Apps also get the `phoenix` API: `phoenix.user()`, `phoenix.launch(id)`, `phoeni
 `tools/emu` is a small CC:Tweaked emulator that boots the real CraftOS ROM and drives
 Phoenix with fake key presses and clicks. See [tools/emu/README.md](tools/emu/README.md).
 
-## Not in this version yet
+## Planned
 
-Recycle Bin, file permissions editor, App Store, Print Manager, Event Log viewer, multi-monitor,
-the Workstation's 102x38 screen, and everything Professional and Server (domain, group policies,
-roaming files).
+Phoenix OS Lite (for normal computers), Enterprise, Server and Node editions; network
+browsing in Files; installing apps to floppy disks.

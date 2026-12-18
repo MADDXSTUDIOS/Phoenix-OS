@@ -104,7 +104,10 @@ function U.check(branch, quick)
     local ref, sha = branch, nil
     if not quick then ref, sha = resolve(branch) end
     local base = "https://raw.githubusercontent.com/" .. U.REPO .. "/" .. ref .. "/"
-    local text, err = get(base .. "manifest.txt")
+    -- on the branch itself, a throwaway ?cb= gets past GitHub's few-minute cache
+    -- (the same trick as the announcements)
+    local bust = sha and "" or ("?cb=" .. tostring(os.epoch and os.epoch("utc") or os.time()))
+    local text, err = get(base .. "manifest.txt" .. bust)
     if not text then return nil, "Couldn't reach the update server: " .. tostring(err) end
     local m = parse(text)
     if #m.files == 0 then return nil, "The update file list is empty" end
