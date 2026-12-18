@@ -295,7 +295,7 @@ def main():
     check(text(e).find("Updates") < text(e).find(" About"), "About is the last tab")
     p = e.find(" About")
     e.click(p[0] + 1, p[1], settle=0.3)
-    check("Standard 0." in text(e) and "Computer" in text(e), "the About tab shows the version and specs")
+    check(re.search(r"Standard \d+\.\d+", text(e)) and "Computer" in text(e), "the About tab shows the version and specs")
     shot(e, "09_settings")
     p = e.find("Personalise")
     e.click(p[0], p[1], settle=0.3)
@@ -861,7 +861,7 @@ def main():
     menu(e, "Settings")
     p = e.find(" About")
     e.click(p[0] + 1, p[1], settle=0.3)
-    check("Phoenix OS" in text(e) and "Standard 0." in text(e) and "Licence" in text(e)
+    check("Phoenix OS" in text(e) and re.search(r"Standard \d+\.\d+", text(e)) and "Licence" in text(e)
           and "Rename computer" in text(e), "About: version, specs, rename and the licence")
     shot(e, "34_about")
     check("Report a problem" in text(e), "About has Report a problem")
@@ -986,7 +986,9 @@ def main():
     # (the background check has to look at dev too, not main)
     with open(os.path.join(blank, "etc", "update.cfg"), "w") as f:
         f.write('{ branch = "dev" }')
-    e = Emu(LUA, blank, http_dir=remote, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/dev/")
+    # (a release build always follows main, whatever update.cfg says)
+    upbranch = "dev" if oldversion.endswith("-dev") else "main"
+    e = Emu(LUA, blank, http_dir=remote, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/" + upbranch + "/")
     e.boot()
     e.run(2)
     e.type("admin")

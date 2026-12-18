@@ -1,7 +1,7 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 1.0.0-dev
 # build = 242ad561c386db53
-# date = 2026-12-18T23:44
+# date = 2026-12-18T23:45
 # hash startup.lua 4836be490f96587e
 # hash system/boot.lua 7bba70d2ac2074e8
 # hash system/desktop.lua 5c39d35d6acc1ab4
