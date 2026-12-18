@@ -1,5 +1,5 @@
-# id = test-2026-12-18
-# title = Test announcement
+# id = test-2026-12-18-b
+# title = Second test
 # until = 2026-12-20
-This is a test message from Phoenix Software.
-If you can read this, announcements work.
+Second test message from Phoenix Software.
+This one should turn up while you're already signed in.
