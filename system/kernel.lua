@@ -2061,7 +2061,8 @@ function K.checkAnnouncement()
             local text
             local okU, update = pcall(K.loadUpdater)
             local branch = okU and update.getBranch() or "main"
-            local res = http and http.get(ANNOUNCE_BASE .. branch .. "/announcement.txt")
+            -- (a fresh copy: GitHub otherwise hands out a cached one for a few minutes)
+            local res = http and http.get(ANNOUNCE_BASE .. branch .. "/announcement.txt?cb=" .. epoch("utc"))
             if res then
                 text = res.readAll()
                 res.close()
@@ -2303,6 +2304,7 @@ local function doPending()
         K.endSession()
         K.log("INFO", action == "reboot" and "Restarting" or "Shutting down")
         sys.wm.splash(action == "reboot" and "Restarting..." or "Shutting down...")
+        pcall(sys.wm.blankMonitors)
         K.unpatch()
         if action == "reboot" then orig.os.reboot() else orig.os.shutdown() end
     elseif action == "wipe" then
@@ -2333,6 +2335,7 @@ local function doPending()
                 f.close()
             end
         end)
+        pcall(sys.wm.blankMonitors)
         K.unpatch()
         orig.os.reboot()
     end

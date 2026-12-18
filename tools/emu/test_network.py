@@ -92,6 +92,13 @@ def main():
     e.key("enter", settle=0.8)
     sounds = [snd["method"] for snd in e.E.sounds.values()]
     check("playNote" in sounds, "a networked speaker plays (through the system volume)")
+    # switching off leaves the monitors dark, not showing the last picture
+    mb = e.dump_monitor("monitor_4")[2]
+    check(any(c != "f" for r in mb for c in r), "(the monitor is showing Phoenix)")
+    menu(e, "Shut down")
+    e.run(1)
+    mb = e.dump_monitor("monitor_4")[2]
+    check(not e.powered and all(c == "f" for r in mb for c in r), "shutting down blanks the monitors")
     print(f"all {T.passed} network checks passed")
 
 

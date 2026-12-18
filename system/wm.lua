@@ -998,7 +998,23 @@ function WM.monitorTouch(side, x, y)
     return true
 end
 
+-- Every monitor goes dark: when the computer switches off (a monitor keeps showing
+-- the last thing drawn on it otherwise) and at start-up, until Phoenix sets them up.
+function WM.blankMonitors()
+    for _, name in ipairs(peripheral.getNames()) do
+        if peripheral.getType(name) == "monitor" then
+            pcall(function()
+                local m = peripheral.wrap(name)
+                m.setBackgroundColour(colors.black)
+                m.clear()
+                m.setCursorBlink(false)
+            end)
+        end
+    end
+end
+
 function WM.init()
+    WM.blankMonitors()
     layout()
     for colour, rgb in pairs(theme.palette) do native.setPaletteColour(colour, rgb) end
     native.setBackgroundColour(colors.black)
