@@ -267,6 +267,12 @@ function I.installApp(app, progress)
     local need, freed = 0, 0
     for _, name in ipairs(names) do
         need = need + #got[name]
+    end
+    -- Phoenix Software's apps are packed as they're written: count what they'll really take
+    if app.badge == "official" and type(app.installed) == "number" and app.installed > 0 and app.installed < need then
+        need = app.installed
+    end
+    for _, name in ipairs(names) do
         local old = "/opt/" .. app.id .. "/" .. name
         if fs.exists(old) then freed = freed + fs.getSize(old) end
     end
