@@ -17,6 +17,7 @@ Phoenix OS 1.0.0 is the first full release.
 - The folders Phoenix OS can't do without (installed apps, accounts and settings, and everyone's files) can't be deleted or moved by accident, even by an administrator. What's inside them can still be deleted as usual.
 - Ember Store: CCDoom and CC Minecraft are Verified, and a change to the Store's list shows straight away.
 - Monitors extended on both sides each get their own arrow on a window's title bar, and dragging a window off the left edge works too.
+- Phoenix Software's own Ember Store apps (Phoenix Music, Firebird, the games) are packed like Phoenix itself, so they take about a third of the space. Reinstall them from the Store to shrink the ones you've got. Other people's apps are left as they are.
 - Programs that are really installers (lots on Pastebin are): what they download stays with the program, and Phoenix offers to use the program they downloaded from then on. Right-click an added program for Open Shell here.
 
 Earlier versions: phoenixsoftwaremx.github.io/phoenix/whatsnew.html
