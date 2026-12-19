@@ -36,7 +36,7 @@ if fs.exists("/lib/pack.lua") then
         local rawOpen, rawCopy, rawMove, combine = fs.open, fs.copy, fs.move, fs.combine
         -- the normal text of a packed file, or nil if it isn't one
         local function unpacked(path)
-            if type(path) ~= "string" or not pack.packable(combine(path, "")) then return nil end
+            if type(path) ~= "string" or not (pack.readable or pack.packable)(combine(path, "")) then return nil end
             local f = rawOpen(path, "rb")
             if not f then return nil end
             local head = f.read(#MAGIC)
@@ -120,7 +120,8 @@ if fs.exists("/lib/pack.lua") then
         end
         local function fromPhoenix(path)
             local p = combine(tostring(path), "")
-            return p:match("^system/") or p:match("^lib/") or p:match("^apps/") or p == "system" or p == "lib" or p == "apps"
+            return p:match("^system/") or p:match("^lib/") or p:match("^apps/") or p:match("^opt/")
+                or p == "system" or p == "lib" or p == "apps" or p == "opt"
         end
         fs.copy = function(from, to)
             rawCopy(from, to)

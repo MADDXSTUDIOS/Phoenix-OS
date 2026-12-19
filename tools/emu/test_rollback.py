@@ -61,6 +61,17 @@ def main():
     with open(os.path.join(root, "etc", "update.cfg"), "w") as f:
         f.write('{ branch = "dev" }')
     check(packed(root, "system/kernel.lua"), "starts out packed")
+    # an Official Store app, installed packed
+    snake = os.path.join(root, "opt", "snake")
+    os.makedirs(snake)
+    with open(os.path.join(snake, "app.cfg"), "w") as f:
+        f.write('{ name = "Snake", store = "snake", version = "1.0.0", group = "Games" }')
+    src = os.path.join(os.path.dirname(T.REPO), "emberstorephoenixos", "apps", "snake", "main.lua")
+    packed_snake = subprocess.run(["lua5.2", os.path.join(HERE, "packfile.lua"),
+                                   os.path.join(T.REPO, "lib", "pack.lua"), src], capture_output=True, check=True).stdout
+    with open(os.path.join(snake, "main.lua"), "wb") as f:
+        f.write(packed_snake)
+    check(packed(root, "opt/snake/main.lua"), "with a packed Store app")
 
     # GitHub now serves the old version (a rollback)
     publish(old, os.path.join(tmp, "old"))
@@ -74,6 +85,8 @@ def main():
     stillPacked = [r for r in ("system/kernel.lua", "system/wm.lua", "lib/ui.lua", "apps/files/main.lua",
                                "apps/settings/main.lua", "system/users.lua") if packed(root, r)]
     check(not stillPacked, "every file is plain again " + str(stillPacked))
+    check(not packed(root, "opt/snake/main.lua") and open(os.path.join(snake, "main.lua"), encoding="latin-1").read() == open(src, encoding="latin-1").read(),
+          "and so are Store apps (the old version can't read packed ones)")
     sign_in(e)
     check("Phoenix" in text(e) and "Files" in text(e), "the old version starts and signs in")
     T.shot(e, "95_rolled_back")

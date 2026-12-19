@@ -29,6 +29,14 @@ function P.packable(path)
     return path:match("%.lua$") ~= nil and (path:match("^system/") or path:match("^lib/") or path:match("^apps/")) ~= nil
 end
 
+-- Which files Phoenix unpacks when they're read: its own, plus Lua files of installed
+-- apps (the Ember Store packs Phoenix Software's own apps; anything else is never
+-- packed, and a file without the marker is read as it is).
+function P.readable(path)
+    path = tostring(path):gsub("^/+", "")
+    return P.packable(path) or (path:match("^opt/[^/]+/.+%.lua$") ~= nil)
+end
+
 -- yield(): called now and then on long jobs so CC doesn't stop the program for
 -- running too long without yielding.
 function P.pack(s, yield)

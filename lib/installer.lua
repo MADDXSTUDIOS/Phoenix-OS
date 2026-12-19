@@ -285,10 +285,45 @@ function I.installApp(app, progress)
     else
         fs.makeDir(dir)
     end
-    for _, name in ipairs(names) do
-        local f = fs.open(dir .. "/" .. name, "wb")
-        f.write(got[name])
+    -- Phoenix Software's own apps are slimmed and packed like Phoenix itself (a third
+    -- of the size). Each packed file is read back first: if this Phoenix can't unpack
+    -- it (an older one), the normal file is written instead.
+    local packer
+    if app.badge == "official" then
+        local okP, P = pcall(dofile, "/lib/pack.lua")
+        local okU, U = pcall(require, "update")
+        if okP and type(P) == "table" and P.readable and okU and type(U) == "table" and U.slim then packer = { P = P, slim = U.slim } end
+    end
+    local function breathe()
+        os.queueEvent("store_breathe")
+        os.pullEvent("store_breathe")
+    end
+    for i, name in ipairs(names) do
+        local body = got[name]
+        local plain
+        if packer and name:match("%.lua$") then
+            if progress then progress(i - 1, #names, "Packing " .. name) end
+            local okS, slim = pcall(packer.slim, body)
+            if okS and type(slim) == "string" then
+                plain = slim
+                local okK, packed = pcall(packer.P.pack, slim, breathe)
+                if okK and type(packed) == "string" and packer.P.unpack(packed) == slim then body = packed else body = slim end
+            end
+        end
+        local path = dir .. "/" .. name
+        local f = fs.open(path, "wb")
+        f.write(body)
         f.close()
+        if plain and body ~= plain then
+            local r = fs.open(path, "rb")
+            local back = r and r.readAll()
+            if r then r.close() end
+            if back ~= plain then
+                f = fs.open(path, "wb")
+                f.write(plain)
+                f.close()
+            end
+        end
     end
     local cfg = {
         name = app.name, store = app.id, version = version, author = app.author,
