@@ -20,6 +20,9 @@ STORE = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(T.REPO), "emb
 
 
 def main():
+    if len(sys.argv) > 1:
+        T.SHOTS = sys.argv[1]
+        os.makedirs(T.SHOTS, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="phoenix-storepack-")
     web = os.path.join(tmp, "web")
     main_dir = os.path.join(web, "MADDXSTUDIOS", "EmberStorePhoenixOS", "main")
