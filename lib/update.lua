@@ -261,7 +261,38 @@ end
 -- Write what U.download fetched. Nothing in here waits, so it runs in one go.
 -- (Files were slimmed and packed by U.prepare as they downloaded; the fingerprints in
 -- the file list are of the full files on GitHub, and updates compare file lists, not disks.)
+-- Going back to a Phoenix that can't read packed apps (before Phoenix Software's
+-- Store apps were packed): turn any packed app files in /opt back into normal ones.
+local function unpackApps(info, got, oldPacker)
+    local fresh = got["lib/pack.lua"]
+    local keepsPacker = lists(info.files, "lib/pack.lua")
+    local readsApps
+    if fresh then readsApps = fresh:find("function P.readable", 1, true) ~= nil
+    else readsApps = keepsPacker and oldPacker and oldPacker.readable ~= nil end
+    if readsApps or not oldPacker or not fs.isDir("/opt") then return end
+    -- (reading a packed file here already gives its normal text, so writing that
+    -- straight back is all it takes; a plain file is rewritten unchanged)
+    local function walk(dir)
+        for _, name in ipairs(fs.list(dir)) do
+            local path = dir .. "/" .. name
+            if fs.isDir(path) then walk(path)
+            elseif name:match("%.lua$") then
+                local f = fs.open(path, "rb")
+                local text = f and f.readAll()
+                if f then f.close() end
+                if text and not oldPacker.isPacked(text) then
+                    local w = fs.open(path, "wb")
+                    if w then w.write(text) w.close() end
+                end
+            end
+        end
+    end
+    pcall(walk, "/opt")
+end
+
 function U.apply(info, got)
+    local okP, oldPacker = pcall(dofile, "/lib/pack.lua")
+    pcall(unpackApps, info, got, okP and type(oldPacker) == "table" and oldPacker or nil)
     for path, body in pairs(got) do
         if not managed(path) then return nil, "Refusing to write " .. path end
         local f, err = fs.open("/" .. path, "wb")
