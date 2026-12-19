@@ -49,6 +49,17 @@ def main():
     e.run(0.5)
     shot(e, "90_edit_packed_file")
     check("local" in text(e) and "PHX" not in text(e), "edit shows a packed system file as normal code")
+    e.key("leftCtrl", settle=0.2); e.key("right", settle=0.1); e.key("enter", settle=0.5)  # Exit
+    e.type("clear"); e.key("enter", settle=0.3)
+    # the folders Phoenix can't do without can't be deleted or moved, even by an administrator
+    for cmd in ("rm /opt", "mv /usr /usr2", "rm /etc"):
+        e.type(cmd); e.key("enter", settle=0.4)
+    check(text(e).count("Phoenix OS needs this folder") >= 2 and text(e).count("needs this folder") >= 3, "rm and mv refuse /opt, /usr and /etc")
+    check(all(os.path.isdir(os.path.join(root, d)) for d in ("opt", "usr", "etc")), "and they're all still there")
+    os.makedirs(os.path.join(root, "opt", "junk"))
+    e.type("rm /opt/junk"); e.key("enter", settle=0.4)
+    check(not os.path.exists(os.path.join(root, "opt", "junk")), "what's inside them can still be deleted")
+    shot(e, "92_essential_folders")
     print(f"all {T.passed} pack checks passed")
 
 

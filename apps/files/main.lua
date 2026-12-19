@@ -302,7 +302,9 @@ local function delete()
     local e = selected()
     if not e then return end
     local ok, err = trash.put(pathOf(e))
-    if not ok then
+    if not ok and tostring(err):find("needs this folder", 1, true) then
+        ui.message(t, "Delete", "'" .. e.name .. "' can't be deleted: Phoenix OS needs it. Delete what's inside it instead.")
+    elseif not ok then
         if ui.message(t, "Delete", "'" .. e.name .. "' can't go in the Recycle Bin (" .. tostring(err) .. "). Delete it for good?", { "Delete", "Cancel" }) == 1 then
             try(fs.delete, pathOf(e))
         end
