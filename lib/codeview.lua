@@ -3,13 +3,27 @@
 --   codeview.attach(area, function() return isLuaFile end)   -- area: a ui.textarea
 local M = {}
 
-local KEYWORDS = {}
-for w in ("and break do else elseif end for function goto if in local not or repeat return then until while")
-    :gmatch("%S+") do KEYWORDS[w] = true end
+-- Colours, roughly like VS Code's light theme (on Phoenix's white editor):
+--   if/then/end, for, return...    purple     local, function     blue
+--   true, false, nil               orange     numbers             red
+--   "strings"                      green      -- comments         grey
+--   print, fs, term, phoenix...    cyan       name(  (a call)     brown
+local CONTROL, DECLARE = {}, {}
+for w in ("and break do else elseif end for goto if in not or repeat return then until while"):gmatch("%S+") do CONTROL[w] = true end
+for w in ("local function"):gmatch("%S+") do DECLARE[w] = true end
 local VALUES = { ["true"] = true, ["false"] = true, ["nil"] = true }
+-- Lua's and CraftOS's built-in globals, plus Phoenix's own
+local BUILTIN = {}
+for w in ([[_G _ENV assert error getmetatable ipairs load loadstring next pairs pcall print rawequal
+    rawget rawlen rawset require select setmetatable tonumber tostring type xpcall unpack dofile loadfile
+    sleep write read printError
+    string table math coroutine os io bit32 utf8 debug
+    fs term colors colours keys shell multishell peripheral redstone rs http textutils parallel window
+    paintutils settings vector gps rednet disk turtle pocket commands help textutils
+    phoenix ui]]):gmatch("%S+") do BUILTIN[w] = true end
 local C = {
-    keyword = colors.blue, value = colors.purple, string = colors.green, comment = colors.gray,
-    number = colors.magenta, text = colors.black,
+    control = colors.purple, declare = colors.blue, value = colors.orange, string = colors.green,
+    comment = colors.gray, number = colors.red, builtin = colors.cyan, call = colors.brown, text = colors.black,
 }
 
 -- One line of Lua to { { text, colour }, ... }. `state` carries a long comment or
@@ -69,7 +83,16 @@ function M.lexLine(line, state)
             i = i + #num
         elseif c:match("[%a_]") then
             local word = line:match("^[%w_]+", i)
-            add(word, KEYWORDS[word] and C.keyword or VALUES[word] and C.value or C.text)
+            local before = line:sub(i - 1, i - 1)
+            local after = line:match("^%s*(.)", i + #word)
+            local col
+            if CONTROL[word] then col = C.control
+            elseif DECLARE[word] then col = C.declare
+            elseif VALUES[word] then col = C.value
+            elseif BUILTIN[word] and before ~= "." and before ~= ":" then col = C.builtin
+            elseif after == "(" or after == "{" or after == '"' or after == "'" then col = C.call
+            else col = C.text end
+            add(word, col)
             i = i + #word
         else
             add(c, C.text)
