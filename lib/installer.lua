@@ -171,8 +171,28 @@ local function cachePath() return "/usr/" .. phoenix.user() .. "/.storecache" en
 
 -- Returns the list of apps, or nil and an error. A third result, true, means it's the
 -- saved copy (the live one was broken or unreachable).
+-- GitHub's raw file server keeps a copy for up to 5 minutes, whatever's added to the
+-- address, so a fresh change to the list can look missing. Asking GitHub which commit
+-- is newest, then reading the list from that exact commit, always gets the real one.
+-- (If GitHub's API can't be reached, or its hourly limit is used up, the normal
+-- address is used instead.)
+local STORE_API = "https://api.github.com/repos/MADDXSTUDIOS/EmberStorePhoenixOS/commits/main"
+local function latestList()
+    local ok, res = pcall(http.get, STORE_API)
+    if ok and res then
+        local sha = (res.readAll() or ""):match('"sha"%s*:%s*"(%x+)"')
+        res.close()
+        if sha then
+            local body = get(CATALOGUE:gsub("/main/apps%.cfg$", "/" .. sha .. "/apps.cfg"))
+            if body then return body end
+        end
+    end
+    return get(CATALOGUE)
+end
+
 function I.catalogue()
-    local body, err = get(CATALOGUE)
+    local body, err
+    if http then body, err = latestList() else body, err = get(CATALOGUE) end
     local list = body and parseCatalogue(body)
     if list then
         local f = fs.open(cachePath(), "w")

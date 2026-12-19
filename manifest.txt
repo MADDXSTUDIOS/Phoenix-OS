@@ -1,6 +1,6 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 1.0.1-dev
-# build = fc191d1ffc0e6ed5
+# build = fe614bf64edc995d
 # date = 2026-12-19T03:17
 # hash startup.lua 4836be490f96587e
 # hash system/boot.lua 8281087bf2f508f0
@@ -19,7 +19,7 @@
 # hash system/wm.lua fec2e618d524e48e
 # hash lib/codeview.lua 3b7a010fde0d5f82
 # hash lib/icons.lua b48491b164ee5bd1
-# hash lib/installer.lua 8f7880c9a27796c2
+# hash lib/installer.lua c82e36fc3f6acf22
 # hash lib/pack.lua 1fdb3666f036fced
 # hash lib/printing.lua 7be82f0c18e6c599
 # hash lib/sha256.lua 8f14e52c9a86176f
