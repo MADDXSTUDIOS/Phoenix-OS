@@ -1974,6 +1974,28 @@ def main():
     e.run(2)
     check(any(r.count("1") >= 30 and "111111111111111111111111111111" in r for r in e.dump()[2][:-1]),
           "the note comes back at that size")
+    # closing a note with its x puts it away: it doesn't come back at sign-in, but
+    # opening Sticky Notes from the Start menu brings it back
+    rows = e.dump()[2]
+    ny = next(i for i, r in enumerate(rows) if "1" * 30 in r)
+    st = rows[ny].find("1" * 30)
+    en = st
+    while en < len(rows[ny]) and rows[ny][en] == "1":
+        en += 1
+    e.click(en - 1, ny + 1, settle=0.5)  # the x at the right end of the orange strip
+    check("Buy more redstone" not in text(e), "the note's x closes it")
+    check(os.path.isfile(note), "and keeps what was written")
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(2)
+    check("Buy more redstone" not in text(e), "a closed note stays closed after signing in again")
+    menu(e, "Sticky Notes")
+    e.run(1)
+    check("Buy more redstone" in text(e), "Sticky Notes from the Start menu brings it back")
+    menu(e, "Sign out")
+    sign_in(e, "aaron", "hunter2")
+    e.run(2)
+    check("Buy more redstone" in text(e), "and then it's open at sign-in again")
 
     # ---- announcements: a message on GitHub shows once to each user, as plain text
     ann_web = os.path.join(tmp, "annweb")
