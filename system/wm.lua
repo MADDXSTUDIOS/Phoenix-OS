@@ -223,8 +223,12 @@ end
 
 ------------------------------------------------------------------ drawing
 -- Is there an extended monitor for windows to go to?
-local function extendMon()
-    for _, m in pairs(WM.mons) do if m.mode == "extend" and not m.copyOf then return m end end
+-- The extended monitor on one side ("left" or "right"), or on either side if none given.
+-- (A second monitor extended on the same side only shows a copy of the first.)
+local function extendMon(pos)
+    for _, m in pairs(WM.mons) do
+        if m.mode == "extend" and not m.copyOf and (not pos or m.pos == pos) then return m end
+    end
 end
 
 -- The title bar's buttons, right to left from the close button: { kind, label }.
@@ -234,7 +238,13 @@ local function titleButtons(win)
     if not win.fixed then list[#list + 1] = { "max", " " .. (isMax(win) and "\18" or "+") .. " " } end
     if win.game and not win.mon then list[#list + 1] = { "full", WM.full == win and " \25 " or " \24 " } end
     list[#list + 1] = { "min", " _ " }
-    if extendMon() then list[#list + 1] = { "move", win.mon and " \27 " or " \26 " } end
+    if win.mon then
+        -- back to the main screen: the arrow points the way it's going
+        list[#list + 1] = { "move", win.mon.pos == "left" and " \26 " or " \27 " }
+    else
+        if extendMon("right") then list[#list + 1] = { "moveR", " \26 " } end
+        if extendMon("left") then list[#list + 1] = { "moveL", " \27 " } end
+    end
     return list
 end
 
@@ -453,10 +463,13 @@ local function mouse(name, a, x, y)
                 win.x = clamp(x - drag.ox, 3 - win.w, W - 2)
                 win.y = clamp(y - drag.oy, 1, D)
                 -- pushed off the side an extended monitor is on: carry on over there
-                local m = extendMon()
-                if m and ((m.pos == "right" and x >= W) or (m.pos == "left" and x <= 1)) then
+                local right, left = x >= W and extendMon("right"), x <= 1 and extendMon("left")
+                if right then
                     drag = nil
-                    WM.moveWindow(win, m, m.pos == "right" and "left" or "right")
+                    WM.moveWindow(win, right, "left")
+                elseif left then
+                    drag = nil
+                    WM.moveWindow(win, left, "right")
                 end
             else
                 if drag.rw then win.w = clamp(x - win.x + 1, win.minW, math.max(win.minW, W - win.x + 1)) end
@@ -539,7 +552,11 @@ local function mouse(name, a, x, y)
     elseif where == "full" then
         WM.toggleFull(win)
     elseif where == "move" then
-        WM.moveWindow(win, not win.mon and extendMon() or nil)
+        WM.moveWindow(win, nil)
+    elseif where == "moveR" then
+        WM.moveWindow(win, extendMon("right"), "left")
+    elseif where == "moveL" then
+        WM.moveWindow(win, extendMon("left"), "right")
     elseif where == "title" then
         local now = os.epoch("utc")
         if lastTitleClick and lastTitleClick.win == win and now - lastTitleClick.at < 500 then
