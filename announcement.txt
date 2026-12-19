@@ -1,8 +1,8 @@
-# id = xmas holidays 2026
-# title = Merry Christmas and Happy Holidays!
-# until = 2027-01-02
-Merry Christmas, happy holidays and a happy New Year!
+# id = release-1.0.0
+# title = Welcome to Phoenix OS 1.0.0!
+# until = 2027-01-01
+Welcome to Phoenix OS 1.0.0, our first full release!
 
-We're working really hard to make sure that Phoenix OS is the best it could be. we hope that you enjoy what we've done so far
+Thanks for installing it. Have a look round, try the Ember Store for apps and games, and if anything doesn't work properly, let us know with Settings > About > Report a problem.
 
-From everyone at Phoenix Software.
+Happy holidays and a happy New Year, from everyone at Phoenix Software.
