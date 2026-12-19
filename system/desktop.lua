@@ -606,6 +606,10 @@ local function appMenu(x, y, id, wins)
         end }
     end
     -- programs added with Add Program or Ember Store: change icon, uninstall (administrators only)
+    -- a Shell inside the app's own private drive: for programs that say "now run X"
+    if app and app.dir and app.dir:sub(1, 5) == "/opt/" and not app.store and K.apps.shell then
+        items[#items + 1] = { text = "Open Shell here", action = function() K.openAppShell(id) end }
+    end
     if app and app.dir and app.dir:sub(1, 5) == "/opt/" and K.session and K.session.admin then
         items[#items + 1] = { text = "Change icon", action = function() K.launchApp("iconpick", { id, n = 1 }) end }
         items[#items + 1] = { text = "Uninstall", action = function()
