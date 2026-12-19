@@ -1,0 +1,56 @@
+# version = 2
+PHOENIX OS LICENCE AGREEMENT
+Version 2, December 2026
+
+Please read this agreement carefully. It is a legal agreement between you and Phoenix Software (MADDX Studios) ("Phoenix Software", "we", "us") about your use of Phoenix OS.
+
+1. WHAT THIS COVERS
+This agreement covers Phoenix OS: the operating system, its installer, its built-in programs (including Files, Shell, Settings and the Ember Store app), its updates, help pages and artwork. Apps installed from Ember Store are covered by their own licences, which are shown when you install them.
+
+2. ACCEPTANCE
+By installing, starting or using Phoenix OS, you accept this agreement. If you do not accept it, you must not install or use Phoenix OS, and should remove it from your computer.
+
+3. LICENCE
+Phoenix Software grants you a free, non-exclusive, non-transferable licence to install and use Phoenix OS on any number of in-game computers, on any world or server, for personal and non-commercial purposes.
+
+4. RESTRICTIONS
+Unless the law or a licence in section 5 allows it, you must not:
+a) sell, rent or charge for Phoenix OS, or include it in anything you sell;
+b) present Phoenix OS, or a modified copy of it, as your own work;
+c) distribute a modified copy of Phoenix OS under the Phoenix name, or in a way that suggests it comes from Phoenix Software;
+d) remove or change any copyright, licence or credit notices.
+
+5. OWNERSHIP AND OPEN SOURCE
+Phoenix OS is owned by Phoenix Software and is licensed, not sold. Where any part of Phoenix OS is provided under an open source licence, that licence applies to that part and takes priority over this agreement.
+
+6. SYSTEM PROTECTION AND RECOVERY
+Phoenix OS protects its own files and includes recovery, repair and wipe tools. Changing or deleting system files, or turning off recovery at start-up, may stop Phoenix OS from working. You do so at your own risk.
+
+7. EMBER STORE AND OTHER SOFTWARE
+Ember Store lists apps by Phoenix Software and by other authors. Apps by other authors, and programs added from Pastebin, a disk or a link, belong to their authors and may have their own terms. Phoenix Software does not own, support or take responsibility for them, including apps marked "Verified". A Verified badge means we have tested an app with Phoenix OS; it is not a guarantee. Only install software you trust.
+
+8. INTERNET SERVICES AND YOUR DATA
+Phoenix OS does not collect personal data or send it to Phoenix Software. It connects to GitHub to check for and download updates and Ember Store apps. Accounts and passwords stay on your in-game computer, with passwords stored in hashed form.
+
+9. YOUR RESPONSIBILITIES
+You are responsible for how you use Phoenix OS, for the accounts you create on it, and for any files or content you create, store or share with it. You must follow the rules of any server you play on.
+
+10. NO WARRANTY
+Phoenix OS is a free, community-made project and is provided "as is" and "as available", without warranties of any kind. We do not promise that it will be free of errors, work without interruption, or remain available.
+
+11. LIMITATION OF LIABILITY
+To the fullest extent permitted by law, Phoenix Software is not liable for any loss or damage arising from the use of, or inability to use, Phoenix OS or any software installed on it. This includes lost files or data, damaged in-game computers, and damage to worlds or servers. Nothing in this agreement limits any liability that cannot be limited by law.
+
+12. UPDATES AND CHANGES
+We may update Phoenix OS and this agreement from time to time. A new version of this agreement is delivered with Phoenix OS updates and can be read at any time in Settings > About. By continuing to use Phoenix OS after a change, you accept the updated agreement.
+
+13. TERMINATION
+This licence ends automatically if you break this agreement. When it ends, you must stop using Phoenix OS and remove it. Sections 5, 7, 10 and 11 continue to apply after termination.
+
+14. TRADEMARKS AND AFFILIATION
+Phoenix OS is an independent fan project. It is not made by, endorsed by or connected with Mojang Studios, Microsoft or the CC: Tweaked developers. Minecraft is a trademark of Mojang Synergies AB. "Phoenix OS" and "Phoenix Software" are names used by MADDX Studios.
+
+15. GENERAL
+If any part of this agreement cannot be enforced, the rest still applies. If we do not enforce a part of this agreement, we have not given up the right to do so later. This agreement is governed by the laws of England and Wales.
+
+Questions or problems: https://github.com/MADDXSTUDIOS/Phoenix-OS/issues

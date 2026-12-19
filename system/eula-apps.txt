@@ -1,0 +1,44 @@
+# version = 1
+PHOENIX SOFTWARE APP LICENCE
+{app} - Version 1, December 2026
+
+This is a legal agreement between you and Phoenix Software (MADDX Studios) ("Phoenix Software", "we", "us") about your use of {app}, an app published by Phoenix Software through Ember Store. Please read it before installing.
+
+1. ACCEPTANCE
+By choosing "I agree", or by installing or using {app}, you accept this agreement. If you do not accept it, do not install {app}.
+
+2. LICENCE
+Phoenix Software grants you a free, non-exclusive, non-transferable licence to install and use {app} on any number of in-game computers, on any world or server, for personal and non-commercial purposes.
+
+3. RESTRICTIONS
+Unless the law or a licence in section 4 allows it, you must not:
+a) sell, rent or charge for {app}, or include it in anything you sell;
+b) present {app}, or a modified copy of it, as your own work;
+c) distribute a modified copy of {app} under its own name or the Phoenix name;
+d) remove or change any copyright, licence or credit notices.
+
+4. OWNERSHIP AND OPEN SOURCE
+{app} is owned by Phoenix Software and is licensed, not sold. Some Phoenix Software apps are built on open source work by other people. Where an open source licence (such as the MIT licence) applies to any part of {app}, that licence applies to that part and takes priority over this agreement. Credits and licences are included with the app.
+
+5. ONLINE CONTENT AND SERVICES
+{app} may connect to outside services to work, such as websites, media services or GitHub for updates. Those services and their content belong to their owners and have their own terms. Phoenix Software does not control them and is not responsible for them or for their content. You are responsible for using them lawfully and in line with their terms.
+
+6. YOUR DATA
+{app} does not collect personal data or send it to Phoenix Software. Anything it saves, such as settings, playlists or bookmarks, stays on your in-game computer.
+
+7. UPDATES
+Updates to {app} are offered through Ember Store. An update may change or remove features, and may come with an updated version of this agreement.
+
+8. NO WARRANTY
+{app} is free and provided "as is" and "as available", without warranties of any kind. We do not promise that it will be free of errors, work without interruption, keep working with outside services, or remain available.
+
+9. LIMITATION OF LIABILITY
+To the fullest extent permitted by law, Phoenix Software is not liable for any loss or damage arising from the use of, or inability to use, {app}, including lost files or data and damage to in-game computers, worlds or servers. Nothing in this agreement limits any liability that cannot be limited by law.
+
+10. TERMINATION
+This licence ends automatically if you break this agreement. When it ends, you must stop using {app} and remove it from Ember Store's Installed page. Sections 4, 8 and 9 continue to apply after termination.
+
+11. GENERAL
+{app} is an independent fan project, not connected with Mojang Studios, Microsoft or the CC: Tweaked developers. If any part of this agreement cannot be enforced, the rest still applies. This agreement is governed by the laws of England and Wales.
+
+Questions or problems: https://github.com/MADDXSTUDIOS/Phoenix-OS/issues

@@ -1,0 +1,358 @@
+-- Phoenix OS Shell: the command line. CraftOS programs (list, cd, edit, lua...) work as usual.
+local user, admin = phoenix.user()
+local home = "usr/" .. user
+local history = {}
+local running = true
+
+term.setBackgroundColor(colors.black)
+term.clear()
+term.setCursorPos(1, 1)
+term.setTextColor(colors.orange)
+print("Phoenix OS Shell " .. phoenix.version)
+term.setTextColor(colors.lightGray)
+print("Type 'help' for a list of commands.")
+
+local builtins = {}
+
+-- Ask an administrator to sign off (User Account Control). Once they have, this
+-- Shell and everything run from it has administrator rights until it's closed.
+local function needAdmin(what)
+    if admin then return true end
+    if phoenix.elevate(what) then
+        admin = true
+        return true
+    end
+    printError("Administrator rights needed")
+    return false
+end
+
+function builtins.help()
+    term.setTextColor(colors.white)
+    print("Phoenix commands:")
+    term.setTextColor(colors.lightGray)
+    print(" apps            list installed apps")
+    print(" open <app>      open an app, e.g. open files")
+    print(" ps              list running programs")
+    print(" kill <pid>      stop a program")
+    print(" whoami, ver     who you are, system version")
+    print(" about           version and system info (Settings)")
+    print(" elevate         run this Shell as an administrator")
+    print(" update          check for and install updates")
+    print(" update repair   download every system file again")
+    print(" whatsnew        what changed in this version")
+    if phoenix.dev then print(" update branch <name>  update from another branch") end
+    print(" install <code|link> <name>  add a program")
+    print(" uninstall <name>  remove a program")
+    print(" tools           Shell tools from the Ember Store")
+    print(" print <file>    print a text file")
+    print(" wipe            delete every account, setting and app")
+    print(" lock, logoff, reboot, shutdown")
+    print(" exit            close this window")
+    term.setTextColor(colors.white)
+    print("CraftOS commands work too:")
+    term.setTextColor(colors.lightGray)
+    print(" ls cd mkdir cp mv rm edit lua wget")
+end
+
+function builtins.exit() running = false end
+function builtins.elevate()
+    if admin then print("This Shell already has administrator rights.") return end
+    if needAdmin("run this Shell as an administrator") then
+        term.setTextColor(colors.lime)
+        print("This Shell now has administrator rights until you close it.")
+    end
+end
+function builtins.about() phoenix.launch("settings", "about") end
+function builtins.whoami() print(user .. (admin and " (administrator)" or "")) end
+function builtins.ver() print("Phoenix OS " .. phoenix.edition .. " " .. phoenix.version .. " on " .. _HOST) end
+
+function builtins.apps()
+    for _, app in ipairs(phoenix.apps()) do print(" " .. app.id .. string.rep(" ", 10 - #app.id) .. app.name) end
+end
+
+function builtins.open(id, ...)
+    if not id then printError("Usage: open <app>") return end
+    local ok, err = phoenix.launch(id:lower(), ...)
+    if not ok then printError(err) end
+end
+
+function builtins.ps()
+    print(" PID  User      Name")
+    for _, p in ipairs(phoenix.proc.list()) do
+        print((" %-4d %-9s %s"):format(p.pid, p.user:sub(1, 9), p.name))
+    end
+end
+
+function builtins.kill(pid)
+    pid = tonumber(pid)
+    if not pid then printError("Usage: kill <pid>") return end
+    local ok, err = phoenix.proc.kill(pid)
+    if not ok then printError(err) end
+end
+
+function builtins.update(a, b)
+    local update = require("update")
+    if a == "branch" and phoenix.dev then
+        if not b then print("Updating from: " .. update.getBranch()) return end
+        if not needAdmin("change where updates come from") then return end
+        local ok, err = update.setBranch(b)
+        if ok then print("Updates will now come from: " .. b) else printError(err) end
+        return
+    end
+    if not needAdmin("update Phoenix OS") then return end
+    print("Installed: " .. update.describe(update.installed()))
+    print("Checking " .. update.getBranch() .. "...")
+    local info, err = update.check()
+    if not info then printError(err) return end
+    if a == "repair" then
+        -- every file again, whatever's installed: for broken or edited system files
+        info.full = true
+        print("Repair downloads every Phoenix OS file again. Accounts and files are kept.")
+        write("Repair and restart? (y/n) ")
+        if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+    elseif not info.available and a ~= "force" then
+        print("Phoenix OS is up to date.")
+        return
+    end
+    if a ~= "repair" then
+        print("Available: " .. update.describe(info) .. (info.commit and (" [" .. info.commit .. "]") or ""))
+        print(#update.changed(info) .. " of " .. #info.files .. " files have changed.")
+        write("Install it and restart? (y/n) ")
+        if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+    end
+    local _, y = term.getCursorPos()
+    local ok, e = update.install(info, function(done, total, path)
+        term.setCursorPos(1, y)
+        term.clearLine()
+        write(("[%d/%d] %s"):format(done, total, path or "writing files"))
+    end)
+    print()
+    if not ok then printError(e) return end
+    term.setTextColor(colors.lime)
+    print("Updated. Restarting...")
+    sleep(1.5)
+    phoenix.power.reboot()
+end
+
+function builtins.install(source, ...)
+    local name = table.concat({ ... }, " ")
+    if not source or name == "" then
+        print("Usage: install <pastebin code or link> <name>")
+        print("e.g.   install n6T2tgzu My Program")
+        return
+    end
+    local installer = require("installer")
+    print("Downloading...")
+    local id, err, why = installer.install(source, name)
+    if not id and why == "exists" then
+        write(err .. ". Replace it? (y/n) ")
+        if read():lower():sub(1, 1) ~= "y" then return end
+        id, err = installer.install(source, name, { replace = true })
+    end
+    if id then
+        term.setTextColor(colors.lime)
+        print("Installed " .. name .. ". It's in Start > Programs.")
+    else
+        term.setTextColor(colors.red)
+        print(err)
+    end
+    term.setTextColor(colors.white)
+end
+
+function builtins.uninstall(...)
+    local name = table.concat({ ... }, " ")
+    if name == "" then print("Usage: uninstall <name>") return end
+    local installer = require("installer")
+    local ok, err = installer.uninstall(installer.idFor(name))
+    print(ok and ("Removed " .. name .. ".") or err)
+end
+
+function builtins.whatsnew() phoenix.launch("whatsnew") end
+
+-- seal [on|off]: the lock on Phoenix OS's own files. Deliberately not in 'help': it's
+-- explained, with the warnings, on the help pages on the website.
+function builtins.seal(arg)
+    if arg == "on" then
+        phoenix.seal.set(true)
+        print("Sealed.")
+    elseif arg == "off" then
+        if not needAdmin("unseal") then return end
+        write("Administrator password: ")
+        local ok, err = phoenix.seal.set(false, read("\7") or "")
+        if ok then
+            term.setTextColor(colors.orange)
+            print("Unsealed until restart or sign-out. 'seal on' seals again.")
+        else
+            printError(err)
+        end
+    else
+        print(phoenix.seal.get() and "Sealed." or "Unsealed.")
+    end
+end
+
+-- print <file> [copies]: print a text file on the printer used last (or the first one)
+function builtins.print(file, copies)
+    if not file then print("Usage: print <file> [copies]") return end
+    local path = shell.resolve(file)
+    if not fs.exists(path) or fs.isDir(path) then printError("No such file: " .. file) return end
+    local printers = phoenix.printing.printers()
+    if #printers == 0 then printError("No printer is connected") return end
+    local want, pick = phoenix.settings.get("print.printer"), printers[1]
+    for _, pr in ipairs(printers) do if pr.name == want then pick = pr end end
+    local f = fs.open(path, "r")
+    local text = f.readAll() or ""
+    f.close()
+    local pages = require("printing").layout(text)
+    local id, err = phoenix.printing.submit({ printer = pick.name, title = fs.getName(path), pages = pages, copies = tonumber(copies) or 1 })
+    if not id then printError(err) return end
+    local n = math.max(1, math.floor(tonumber(copies) or 1))
+    print(("Printing %s on %s: %d page%s%s."):format(fs.getName(path), pick.label, #pages, #pages == 1 and "" or "s",
+        n > 1 and (", " .. n .. " copies") or ""))
+    -- say straight away if it's going to sit there waiting
+    local problem
+    if (pick.ink or 0) <= 0 then problem = "is out of ink"
+    elseif (pick.paper or 0) <= 0 then problem = "is out of paper" end
+    if not problem then
+        sleep(0.5)
+        for _, j in ipairs(phoenix.printing.jobs()) do
+            if j.id == id and j.status ~= "Waiting" and not j.status:match("^Printing") then problem = "says: " .. j.status:lower() end
+        end
+    end
+    if problem then
+        term.setTextColor(colors.yellow)
+        print("Waiting: " .. pick.label .. " " .. problem .. ". It prints once that's sorted (see Print queue).")
+        term.setTextColor(colors.white)
+    end
+end
+
+-- cd that doesn't mind capitals: "cd documents" finds Documents.
+function builtins.cd(dir)
+    if not dir then print("Usage: cd <folder>") return end
+    local path = shell.resolve(dir)
+    if not fs.isDir(path) then
+        local found = ""
+        for part in path:gmatch("[^/]+") do
+            local here = fs.combine(found, part)
+            if not fs.isDir(here) then
+                here = nil
+                local ok, names = pcall(fs.list, found == "" and "/" or found)
+                for _, name in ipairs(ok and names or {}) do
+                    if name:lower() == part:lower() and fs.isDir(fs.combine(found, name)) then here = fs.combine(found, name) break end
+                end
+            end
+            if not here then printError("Not a directory") return end
+            found = here
+        end
+        path = found
+    end
+    shell.setDir(path)
+end
+
+-- Wipe: every account, setting and Store app goes, and everyone's files unless kept.
+-- Needs an administrator, their password again, and WIPE typed out.
+function builtins.wipe()
+    if not needAdmin("wipe Phoenix OS") then return end
+    term.setTextColor(colors.orange)
+    print("Wipe Phoenix OS")
+    term.setTextColor(colors.white)
+    print("What do you want to do?")
+    term.setTextColor(colors.yellow)
+    print(" 1  Start again: Phoenix OS stays, and starts again from first-run setup")
+    print(" 2  Remove Phoenix OS: back to plain CraftOS")
+    term.setTextColor(colors.white)
+    write("Type 1 or 2: ")
+    local choice = (read() or ""):match("^%s*([12])")
+    if not choice then print("Nothing was wiped.") return end
+    local remove = choice == "2"
+    write("Keep everyone's files? (y/n) ")
+    local keep = (read() or ""):lower():sub(1, 1) == "y"
+    term.setTextColor(colors.lightGray)
+    print(remove and "Every account, setting and app is deleted, and Phoenix OS itself is removed."
+        or "Every account, setting and app from the Ember Store is deleted.")
+    if keep then
+        print("Files are kept. Make an account with the same name again to get its files back.")
+    else
+        term.setTextColor(colors.red)
+        print("Everyone's files will be deleted as well.")
+    end
+    term.setTextColor(colors.yellow)
+    print("This can't be undone.")
+    term.setTextColor(colors.white)
+    write("Type WIPE to go ahead: ")
+    if (read() or "") ~= "WIPE" then print("Nothing was wiped.") return end
+    write("Administrator password: ")
+    local ok, err = phoenix.power.wipe(read("\7") or "", keep, remove)
+    if not ok then printError(err) print("Nothing was wiped.") end
+end
+
+function builtins.lock() phoenix.power.lock() end
+function builtins.logoff() phoenix.power.logoff() end
+
+-- Shell tools from the Ember Store: commands that live in /opt/<id>, typed here.
+local function tools()
+    local out = {}
+    if not fs.isDir("/opt") then return out end
+    for _, id in ipairs(fs.list("/opt")) do
+        local f = fs.open("/opt/" .. id .. "/app.cfg", "r")
+        if f then
+            local cfg = textutils.unserialize(f.readAll() or "") or {}
+            f.close()
+            if cfg.tool and type(cfg.command) == "string" and fs.exists("/opt/" .. id .. "/main.lua") then
+                out[#out + 1] = { id = id, command = cfg.command, name = cfg.name, summary = cfg.summary, usage = cfg.usage }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.command < b.command end)
+    return out
+end
+local function refreshTools()
+    for _, tl in ipairs(tools()) do
+        if not builtins[tl.command] then shell.setAlias(tl.command, "/opt/" .. tl.id .. "/main.lua") end
+    end
+end
+function builtins.tools()
+    local list = tools()
+    if #list == 0 then
+        print("No Shell tools installed. Get some from the Ember Store (Shell tools).")
+        return
+    end
+    for _, tl in ipairs(list) do
+        term.setTextColor(colors.orange)
+        write(tl.command)
+        term.setTextColor(colors.lightGray)
+        print("  " .. (tl.summary or tl.name or ""))
+        for _, u in ipairs(type(tl.usage) == "table" and tl.usage or {}) do print("    " .. u) end
+    end
+    term.setTextColor(colors.white)
+end
+
+local function prompt()
+    local dir = shell.dir()
+    if dir == home then dir = "~" elseif dir:sub(1, #home + 1) == home .. "/" then dir = "~" .. dir:sub(#home + 1) else dir = "/" .. dir end
+    term.setTextColor(colors.orange)
+    write(user)
+    term.setTextColor(colors.lightGray)
+    write(":")
+    term.setTextColor(colors.lightBlue)
+    write(dir)
+    term.setTextColor(colors.white)
+    write("> ")
+end
+
+while running do
+    term.setBackgroundColor(colors.black)
+    refreshTools()
+    prompt()
+    local line = read(nil, history)
+    if line and line:match("%S") then
+        if history[#history] ~= line then history[#history + 1] = line end
+        local words = {}
+        for w in line:gmatch("%S+") do words[#words + 1] = w end
+        local fn = builtins[words[1]]
+        if fn then
+            fn(table.unpack(words, 2))
+        else
+            shell.run(line)
+        end
+    end
+end
