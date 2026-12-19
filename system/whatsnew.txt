@@ -15,6 +15,8 @@ Phoenix OS 1.0.0 is the first full release.
 - File Share shows each computer's ID next to its name. Long file paths in Editor and Text Viewer are cut from the start, so you see the file name.
 - Report a problem (Settings > About) opens a page saying how.
 - The folders Phoenix OS can't do without (installed apps, accounts and settings, and everyone's files) can't be deleted or moved by accident, even by an administrator. What's inside them can still be deleted as usual.
-- Ember Store: CCDoom is Verified.
+- Ember Store: CCDoom and CC Minecraft are Verified, and a change to the Store's list shows straight away.
+- Monitors extended on both sides each get their own arrow on a window's title bar, and dragging a window off the left edge works too.
+- Programs that are really installers (lots on Pastebin are): what they download stays with the program, and Phoenix offers to use the program they downloaded from then on. Right-click an added program for Open Shell here.
 
 Earlier versions: phoenixsoftwaremx.github.io/phoenix/whatsnew.html
