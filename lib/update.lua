@@ -133,9 +133,19 @@ end
 -- Which files an update needs: only new or changed ones, when both file lists have
 -- fingerprints; everything when info.full is set (Repair) or the installed list has
 -- none (installed by an older version).
+local function lists(files, path)
+    for _, f in ipairs(files or {}) do if f == path then return true end end
+    return false
+end
+
 function U.changed(info)
     local new, old = info.hashes or {}, (info.current and info.current.hashes) or {}
     if info.full or next(old) == nil or next(new) == nil then return info.files, true end
+    -- Going back to a version from before packing: every file comes down again as plain
+    -- text, because that version can't read packed files.
+    if not lists(info.files, "lib/pack.lua") and lists(info.current and info.current.files, "lib/pack.lua") then
+        return info.files, true
+    end
     local out = {}
     for _, path in ipairs(info.files) do
         if not new[path] or new[path] ~= old[path] or not fs.exists("/" .. path) then out[#out + 1] = path end
@@ -163,7 +173,7 @@ function U.download(info, progress)
         if sha and expect and sha.hex(body):sub(1, #expect) ~= expect then
             return nil, path .. " didn't download properly. Nothing was changed; try again."
         end
-        got[path] = U.prepare(path, body, got["lib/pack.lua"])
+        got[path] = U.prepare(path, body, got["lib/pack.lua"], lists(info.files, "lib/pack.lua"))
     end
     if progress then progress(#want, #want, nil) end
     return got
@@ -192,9 +202,12 @@ end
 -- What actually goes on the disk for a downloaded file: Lua slimmed (a third smaller),
 -- and Phoenix's own code packed on top (about half again). Done while downloading, so
 -- writing the update afterwards is quick and all in one go.
-function U.prepare(path, body, freshPacker)
+-- canPack: the version being installed has the unpacker (lib/pack.lua). Without it,
+-- nothing is packed, so going back to an older version always works.
+function U.prepare(path, body, freshPacker, canPack)
     if not path:match("%.lua$") then return body end
     body = U.slim(body)
+    if canPack == false then return body end
     local P = getPacker(freshPacker)
     if P and P.packable(path) then
         local ok, packed = pcall(P.pack, body, breathe)
