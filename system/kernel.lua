@@ -596,9 +596,84 @@ local function nullTerm()
     return window.create(native, 1, 1, w, h, false)
 end
 
+-- The Lua files at the top of a person's private copy of an app (/usr/<user>/.appdata/<app>).
+function K.appDataLua(user, id)
+    local dir, out = "/usr/" .. user .. "/.appdata/" .. id, {}
+    if orig.fs.isDir(dir) then
+        for _, name in ipairs(orig.fs.list(dir)) do
+            if name:match("%.lua$") and not orig.fs.isDir(dir .. "/" .. name) then out[name] = true end
+        end
+    end
+    return out
+end
+
+-- After a program from Add Program closes: if it downloaded a new Lua program, it was
+-- probably an installer. Offer to make what it downloaded the app's program.
+local function installerCheck(p)
+    local snap = p.appSnap
+    local app = snap and K.apps and K.apps[snap.id]
+    if not app or not K.session or K.session.name ~= p.user or not K.session.admin then return end
+    local new = {}
+    for name in pairs(K.appDataLua(p.user, snap.id)) do
+        if not snap.files[name] and name ~= "main.lua" then new[#new + 1] = name end
+    end
+    if #new == 0 then return end
+    table.sort(new)
+    local file = new[1]
+    sys.wm.notify({
+        title = app.name .. " was an installer?",
+        text = app.name .. " downloaded " .. file .. ". Is that the actual program? Use it from now on and "
+            .. app.name .. " opens " .. file .. " instead.",
+        buttons = {
+            { "Use " .. file, function()
+                local ok, err = K.adoptProgram(snap.id, p.user, file)
+                if not ok then sys.wm.alert(app.name, tostring(err)) end
+            end },
+            { "No" },
+        },
+    })
+end
+
+-- Make a program an installer downloaded the app's own program: it moves into the
+-- app's folder (so it's there for everyone, and goes when the app's removed), the
+-- installer is kept as installer.lua, and main.lua starts the program.
+function K.adoptProgram(id, user, file)
+    local app = K.apps and K.apps[id]
+    if not app or app.dir:sub(1, 5) ~= "/opt/" or type(file) ~= "string" or not file:match("^[%w%._%-]+%.lua$") then
+        return nil, "Can't do that"
+    end
+    local from = "/usr/" .. user .. "/.appdata/" .. id .. "/" .. file
+    if not orig.fs.exists(from) then return nil, file .. " isn't there any more" end
+    return privileged(function()
+        local dir = app.dir
+        if orig.fs.exists(dir .. "/" .. file) then orig.fs.delete(dir .. "/" .. file) end
+        orig.fs.move(from, dir .. "/" .. file)
+        if not orig.fs.exists(dir .. "/installer.lua") then orig.fs.move(dir .. "/main.lua", dir .. "/installer.lua") end
+        local f = orig.fs.open(dir .. "/main.lua", "w")
+        f.write("-- " .. app.name .. ": runs " .. file .. ", which its installer (installer.lua) downloaded.\n"
+            .. "shell.run(" .. ("%q"):format(dir .. "/" .. file) .. ", ...)\n")
+        f.close()
+        -- remember it, so it isn't offered again
+        local cf = orig.fs.open(dir .. "/app.cfg", "r")
+        local cfg = cf and textutils.unserialize(cf.readAll() or "")
+        if cf then cf.close() end
+        if type(cfg) == "table" then
+            cfg.installer = "installer.lua"
+            local w = orig.fs.open(dir .. "/app.cfg", "w")
+            w.write(textutils.serialize(cfg))
+            w.close()
+        end
+        K.log("INFO", app.name .. " now runs " .. file .. " (downloaded by its installer)")
+        K.scanApps()
+        if sys.desktop then pcall(sys.desktop.refresh) end
+        return true
+    end)
+end
+
 local function finish(p, ok, err)
     if p.status == "dead" then return end
     p.status = "dead"
+    if p.appSnap then pcall(installerCheck, p) end
     for id in pairs(p.timers) do
         K.timers[id] = nil
         orig.os.cancelTimer(id)
@@ -689,6 +764,18 @@ function K.spawn(o)
     if parent and parent.appHome then p.appHome = parent.appHome end
     local app = type(o.app) == "string" and K.apps and K.apps[o.app]
     if app and app.dir:sub(1, 5) == "/opt/" then p.appHome = app.dir end
+    if trusted and type(o.appHome) == "string" then p.appHome = o.appHome end
+    -- a program in an app's folder started some other way (opened from Files, say)
+    -- belongs to that app too, so whatever it downloads stays with the app
+    if not p.appHome and type(o.path) == "string" then
+        local id = combine(o.path, ""):match("^opt/([^/]+)/")
+        if id then p.appHome = "/opt/" .. id end
+    end
+    -- a program from Add Program might just be an installer: note what Lua files it
+    -- has so far, to spot the program it downloads (see installerCheck)
+    if app and app.source and not app.installer and s and p.appHome then
+        p.appSnap = { id = o.app, files = K.appDataLua(s.name, o.app) }
+    end
 
     local main
     if o.fn and trusted then
@@ -709,7 +796,9 @@ function K.spawn(o)
     p.term = p.baseTerm
     if not main then
         local home = "usr/" .. p.user
-        local dir = type(o.dir) == "string" and o.dir or (orig.fs.isDir(home) and home or "")
+        -- an app's programs start at their own private top of the drive, as they would on
+        -- a plain computer (so a relative save, like an installer's download, stays there)
+        local dir = type(o.dir) == "string" and o.dir or p.appHome or (orig.fs.isDir(home) and home or "")
         p.env = K.makeEnv(p, dir)
         main = programMain(p, o.path, o.hold)
     end
@@ -977,6 +1066,17 @@ function K.launchApp(id, args)
         path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir,
         window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
             resizable = app.resizable, style = app.style, game = app.group == "Games" },
+    })
+end
+
+-- A Shell that runs inside an installed program's own private drive, the way that
+-- program sees it: "tank.lua" there is the one the program downloaded.
+function K.openAppShell(id)
+    local app, sh = K.apps[id], K.apps.shell
+    if not app or not sh or app.dir:sub(1, 5) ~= "/opt/" then return nil end
+    return K.spawn({
+        path = sh.dir .. "/main.lua", name = "Shell (" .. app.name .. ")", app = "shell", appHome = app.dir, dir = app.dir,
+        window = { title = "Shell: " .. app.name, w = sh.w, h = sh.h, minW = sh.minW, minH = sh.minH },
     })
 end
 
