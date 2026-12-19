@@ -369,8 +369,12 @@ local function drawPage(x, y, w)
     }
     if have then info[#info + 1] = { "Installed", tostring(have.version) } end
     info[#info + 1] = { "Category", app.category or "Other" }
-    if type(app.size) == "number" then
-        info[#info + 1] = { "Size", app.size >= 1024 and (math.ceil(app.size / 1024) .. " KB") or (app.size .. " bytes") }
+    local function kb(n) return n >= 1024 and (math.ceil(n / 1024) .. " KB") or (n .. " bytes") end
+    if type(app.installed) == "number" and app.badge == "official" then
+        -- Phoenix Software's apps are packed when they're installed: what matters is the space they take
+        info[#info + 1] = { "Size", kb(app.installed) .. " installed" .. (type(app.size) == "number" and (" (" .. kb(app.size) .. " download)") or "") }
+    elseif type(app.size) == "number" then
+        info[#info + 1] = { "Size", kb(app.size) }
     end
     if b then info[#info + 1] = { "Publisher", b.explain } end
     if app.needs then info[#info + 1] = { "Needs:", app.needs } end
