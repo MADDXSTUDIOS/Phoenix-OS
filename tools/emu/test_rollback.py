@@ -30,10 +30,12 @@ def update(e, label):
     e.run(0.5)
     e.type("update force")
     e.key("enter", settle=1)
+    check("Install it and restart?" in text(e), label + ": the shell offers the update")
+    boots = e.E.boots or 0
     e.type("y")
-    e.key("enter", settle=3)
-    check("Updated. Restarting" in text(e), label + ": the update installs")
-    e.run(5)
+    e.key("enter", settle=1)
+    e.run(6)
+    check((e.E.boots or 0) == boots + 1, label + ": the update installs and restarts")
 
 
 def sign_in(e):
@@ -52,6 +54,10 @@ def main():
     tmp = tempfile.mkdtemp(prefix="phoenix-rollback-")
     root = os.path.join(tmp, "c")
     T.install(root)  # today's version, packed
+    # the installer leaves its file list here; updates compare against it
+    with open(os.path.join(T.REPO, "manifest.txt")) as src, open(os.path.join(root, "system", "manifest.txt"), "w") as dst:
+        dst.write(src.read())
+    os.makedirs(os.path.join(root, "etc"), exist_ok=True)
     with open(os.path.join(root, "etc", "update.cfg"), "w") as f:
         f.write('{ branch = "dev" }')
     check(packed(root, "system/kernel.lua"), "starts out packed")
