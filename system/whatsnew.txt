@@ -1,6 +1,7 @@
 # id = 1.0.0
 ## 1.0.0
 Phoenix OS 1.0.0 is the first full release.
+- Phoenix OS takes about half the space it did: its own files are packed, and unpacked as they're read, so everything works as before. Run Repair once (Settings > Updates) to pack an existing install. A bar on the start-up screen shows it loading.
 - Your Desktop folder now shows on the desktop: anything you save or drop in it (files and folders) appears straight away. Every account gets Desktop, Documents and Downloads folders.
 - Files: Add to desktop (it was Create shortcut) works for folders too, and you can right-click a place down the side to add it. Right-click a text file and pick Print... to print it.
 - The printer icon by the clock shows whenever a printer is attached (by cable too): grey when it's idle, white while printing, orange if it's stuck.

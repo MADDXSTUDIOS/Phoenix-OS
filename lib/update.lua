@@ -149,7 +149,11 @@ local sha = type(sys) == "table" and sys.sha256 or nil
 
 function U.download(info, progress)
     local got = {}
-    local want = U.changed(info)
+    -- the packer first, so a new one is used for everything after it
+    local want = {}
+    for _, path in ipairs((U.changed(info))) do
+        if path == "lib/pack.lua" then table.insert(want, 1, path) else want[#want + 1] = path end
+    end
     for i, path in ipairs(want) do
         if not managed(path) then return nil, "Refusing to write " .. path end
         if progress then progress(i - 1, #want, path) end
@@ -159,10 +163,44 @@ function U.download(info, progress)
         if sha and expect and sha.hex(body):sub(1, #expect) ~= expect then
             return nil, path .. " didn't download properly. Nothing was changed; try again."
         end
-        got[path] = body
+        got[path] = U.prepare(path, body, got["lib/pack.lua"])
     end
     if progress then progress(#want, #want, nil) end
     return got
+end
+
+-- Lets CC see the program is still alive during long jobs (else it stops it).
+local function breathe()
+    os.queueEvent("phoenix_breathe")
+    os.pullEvent("phoenix_breathe")
+end
+
+-- The packer: the one just downloaded if this update changes it, else the installed one.
+local packer
+local function getPacker(fresh)
+    if fresh then
+        local fn = load(fresh, "@pack.lua", "t", _ENV)
+        local ok, P = pcall(fn or error)
+        if ok and type(P) == "table" then return P end
+    end
+    if packer then return packer end
+    local ok, P = pcall(dofile, "/lib/pack.lua")
+    if ok and type(P) == "table" then packer = P end
+    return packer
+end
+
+-- What actually goes on the disk for a downloaded file: Lua slimmed (a third smaller),
+-- and Phoenix's own code packed on top (about half again). Done while downloading, so
+-- writing the update afterwards is quick and all in one go.
+function U.prepare(path, body, freshPacker)
+    if not path:match("%.lua$") then return body end
+    body = U.slim(body)
+    local P = getPacker(freshPacker)
+    if P and P.packable(path) then
+        local ok, packed = pcall(P.pack, body, breathe)
+        if ok and type(packed) == "string" and P.unpack(packed) == body then body = packed end
+    end
+    return body
 end
 
 -- Slims a Lua file for installing: comments and indentation out, line breaks kept (so
@@ -208,12 +246,11 @@ function U.slim(src)
 end
 
 -- Write what U.download fetched. Nothing in here waits, so it runs in one go.
--- Lua files are slimmed as they're written (a third smaller); the fingerprints in the
--- file list are of the full files on GitHub, and updates compare file lists, not disks.
+-- (Files were slimmed and packed by U.prepare as they downloaded; the fingerprints in
+-- the file list are of the full files on GitHub, and updates compare file lists, not disks.)
 function U.apply(info, got)
     for path, body in pairs(got) do
         if not managed(path) then return nil, "Refusing to write " .. path end
-        if path:match("%.lua$") then body = U.slim(body) end
         local f, err = fs.open("/" .. path, "wb")
         if not f then return nil, "Couldn't write " .. path .. ": " .. tostring(err) end
         f.write(body)

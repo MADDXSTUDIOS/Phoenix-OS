@@ -26,6 +26,113 @@ if not native.isColour() or turtle or pocket or w < MIN_W or h < MIN_H then
     return
 end
 
+-- Phoenix's own files are packed to save space (lib/pack.lua). From here on, opening
+-- one gives its normal text, so everything (loadfile, require, Editor, Shell, even
+-- CraftOS in recovery) reads them as usual, and copying one out gives a normal file.
+if fs.exists("/lib/pack.lua") then
+    local okP, pack = pcall(dofile, "/lib/pack.lua")
+    if okP and type(pack) == "table" then
+        local MAGIC = pack.MAGIC
+        local rawOpen, rawCopy, rawMove, combine = fs.open, fs.copy, fs.move, fs.combine
+        -- the normal text of a packed file, or nil if it isn't one
+        local function unpacked(path)
+            if type(path) ~= "string" or not pack.packable(combine(path, "")) then return nil end
+            local f = rawOpen(path, "rb")
+            if not f then return nil end
+            local head = f.read(#MAGIC)
+            if head ~= MAGIC then f.close() return nil end
+            local rest = f.readAll() or ""
+            f.close()
+            local okU, text = pcall(pack.unpack, MAGIC .. rest)
+            return okU and text or nil
+        end
+        -- a read-only handle over some text, behaving like CC's own
+        local function handle(text, binary)
+            local pos, closed, n = 1, false, #text
+            local hd = {}
+            local function check() if closed then error("attempt to use a closed file", 3) end end
+            function hd.read(count)
+                check()
+                if count == nil and binary then
+                    if pos > n then return nil end
+                    pos = pos + 1
+                    return text:byte(pos - 1)
+                end
+                count = count or 1
+                if count == 0 then return pos <= n and "" or nil end
+                if pos > n then return nil end
+                local s = text:sub(pos, pos + count - 1)
+                pos = pos + #s
+                return s
+            end
+            function hd.readLine(withTrailing)
+                check()
+                if pos > n then return nil end
+                local e = text:find("\n", pos, true)
+                local line = text:sub(pos, e or n)
+                pos = (e or n) + 1
+                if not withTrailing then line = line:gsub("\r?\n$", "") end
+                return line
+            end
+            function hd.readAll()
+                check()
+                local s = text:sub(pos)
+                pos = n + 1
+                return s
+            end
+            function hd.seek(whence, offset)
+                check()
+                offset = offset or 0
+                local base = (whence == "set" and 0) or (whence == "end" and n) or (pos - 1)
+                local to = base + offset
+                if to < 0 then return nil, "Position is negative" end
+                pos = to + 1
+                return to
+            end
+            function hd.close() check() closed = true end
+            return hd
+        end
+        fs.open = function(path, mode)
+            if mode == "r" or mode == "rb" then
+                local text = unpacked(path)
+                if text then return handle(text, mode == "rb") end
+            end
+            return rawOpen(path, mode)
+        end
+        -- after copying or moving out of Phoenix's folders, turn packed files back into text
+        local function plainAll(path)
+            if fs.isDir(path) then
+                for _, name in ipairs(fs.list(path)) do plainAll(combine(path, name)) end
+                return
+            end
+            local f = rawOpen(path, "rb")
+            if not f then return end
+            local head = f.read(#MAGIC)
+            local rest = head == MAGIC and f.readAll() or nil
+            f.close()
+            if rest then
+                local okU, text = pcall(pack.unpack, MAGIC .. rest)
+                if okU then
+                    local o = rawOpen(path, "wb")
+                    if o then o.write(text) o.close() end
+                end
+            end
+        end
+        local function fromPhoenix(path)
+            local p = combine(tostring(path), "")
+            return p:match("^system/") or p:match("^lib/") or p:match("^apps/") or p == "system" or p == "lib" or p == "apps"
+        end
+        fs.copy = function(from, to)
+            rawCopy(from, to)
+            if fromPhoenix(from) and not fromPhoenix(to) then plainAll(to) end
+        end
+        fs.move = function(from, to)
+            rawMove(from, to)
+            if fromPhoenix(from) and not fromPhoenix(to) then plainAll(to) end
+        end
+    end
+end
+
 local function readConfig()
     local cfg = { recovery = true }
     if fs.exists("/etc/system.cfg") then
@@ -154,10 +261,27 @@ end
 local sys = { version = VERSION, edition = EDITION, native = native, config = config, dev = DEV, touch = TOUCH }
 local kenv = setmetatable({ sys = sys }, { __index = _G })
 
+-- A thin bar under "Starting..." fills as each part of Phoenix loads (and unpacks).
+local MODULES, loaded = 10, 0
+local BAR_W = math.min(24, w - 4)
+local barX, barY = math.floor((w - BAR_W) / 2) + 1, math.floor(h / 2) + 3
+local function step()
+    loaded = loaded + 1
+    local fill = math.floor(BAR_W * math.min(1, loaded / MODULES))
+    native.setCursorPos(barX, barY)
+    native.setBackgroundColour(colors.orange)
+    native.write((" "):rep(fill))
+    native.setBackgroundColour(colors.gray)
+    native.write((" "):rep(BAR_W - fill))
+    native.setBackgroundColour(colors.black)
+end
+
 local function module(path)
     local fn, err = loadfile(path, nil, kenv)
     if not fn then error(err, 0) end
-    return fn()
+    local r = fn()
+    pcall(step)
+    return r
 end
 
 local ok, err = xpcall(function()

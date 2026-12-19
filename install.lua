@@ -303,9 +303,34 @@ local function slim(src)
     return (table.concat(out):gsub("^[ \t]+", ""))
 end
 
+-- Phoenix's own code is packed on top (lib/pack.lua, about half the size again).
+-- Phoenix unpacks it as it's read, so nothing else notices.
+local packer
+if got["lib/pack.lua"] then
+    local fn = load(got["lib/pack.lua"], "@pack.lua", "t", _ENV)
+    local okP, P = pcall(fn or error)
+    if okP and type(P) == "table" then packer = P end
+end
+local packed, toPack = 0, 0
+for path in pairs(got) do if packer and packer.packable(path) then toPack = toPack + 1 end end
+for path, body in pairs(got) do
+    if path:match("%.lua$") then
+        body = slim(body)
+        if packer and packer.packable(path) then
+            packed = packed + 1
+            progress(#files, "Packing files... " .. math.floor(packed / toPack * 100) .. "%")
+            local okK, out = pcall(packer.pack, body, function()
+                os.queueEvent("phoenix_breathe")
+                os.pullEvent("phoenix_breathe")
+            end)
+            if okK and type(out) == "string" and packer.unpack(out) == body then body = out end
+        end
+        got[path] = body
+    end
+end
+
 progress(#files, "Writing files...")
 for path, body in pairs(got) do
-    if path:match("%.lua$") then body = slim(body) end
     local f = fs.open(path, "wb")
     f.write(body)
     f.close()

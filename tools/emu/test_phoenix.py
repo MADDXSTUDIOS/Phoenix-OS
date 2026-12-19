@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sys
+import subprocess
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +55,32 @@ def desktop(e):
     return text(e).split("\n")[e.h - 1].startswith(" Phoenix ")
 
 
+
+PACK_MAGIC = b"\x1bPHX1"
+
+
+def unpack_bytes(b):
+    """lib/pack.lua's unpacker, for tests that read installed files directly."""
+    if not b.startswith(PACK_MAGIC):
+        return b
+    o, i = bytearray(), len(PACK_MAGIC)
+    while i < len(b):
+        t = b[i]
+        if t < 128:
+            o += b[i + 1:i + t + 2]
+            i += t + 2
+        else:
+            n, d = t - 128 + 4, b[i + 1] * 256 + b[i + 2]
+            for _ in range(n):
+                o.append(o[-d])
+            i += 3
+    return bytes(o)
+
+
+def read_installed(path):
+    with open(path, "rb") as f:
+        return unpack_bytes(f.read()).decode("latin-1")
+
 def install(root):
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)
@@ -69,6 +96,12 @@ def install(root):
             shutil.copytree(src, dst)
         else:
             shutil.copy2(src, dst)
+    # installed the way the real installer does it: slimmed, and Phoenix's code packed
+    # (PHOENIX_PACK=0 to test with plain files)
+    if os.environ.get("PHOENIX_PACK", "1") != "0":
+        files = [l.split()[0] for l in open(os.path.join(REPO, "manifest.txt")) if l.strip() and not l.startswith("#")]
+        subprocess.run(["lua5.2", os.path.join(HERE, "packroot.lua"), REPO, root],
+                       input="\n".join(files), text=True, check=True)
     # Phoenix Software's own apps that moved to the Ember Store (games, Paint): installed
     # here as if from the store, so their tests still run
     store = os.environ.get("EMBER_STORE", os.path.join(os.path.dirname(REPO), "emberstorephoenixos"))
@@ -949,6 +982,17 @@ def main():
     e.run(5)
     check("Create the administrator account" in text(e), "and restarts into first-run setup")
     check("agreed" in open(os.path.join(blank, "etc", "eula.cfg")).read(), "agreeing to the licence is recorded")
+    # the installer packs Phoenix's own code, and leaves what does the unpacking plain
+    def raw(rel):
+        with open(os.path.join(blank, rel), "rb") as f:
+            return f.read()
+    check(raw("system/kernel.lua").startswith(PACK_MAGIC) and raw("apps/files/main.lua").startswith(PACK_MAGIC),
+          "the installer packs Phoenix's code")
+    check(not raw("system/boot.lua").startswith(PACK_MAGIC) and not raw("lib/pack.lua").startswith(PACK_MAGIC)
+          and not raw("startup.lua").startswith(PACK_MAGIC), "but not boot.lua, the packer or startup.lua")
+    slim = subprocess.run(["lua5.2", os.path.join(HERE, "slim.lua"), REPO, os.path.join(REPO, "system", "wm.lua")],
+                          capture_output=True, check=True).stdout.decode("latin-1")
+    check(read_installed(os.path.join(blank, "system", "wm.lua")) == slim, "and a packed file unpacks to exactly the slimmed code")
     # recovery: `repair` runs the installer again from GitHub
     e = Emu(LUA, blank, http_dir=REPO, http_prefix="https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/")
     e.boot()
@@ -1087,7 +1131,9 @@ def main():
     e.run(4)
     check((e.E.boots or 0) == boots + 1, "repair restarts")
     check(open(edited, encoding="latin-1").read() == original, "repair puts the edited file back")
-    installed_kernel = open(os.path.join(blank, "system", "kernel.lua"), encoding="latin-1").read()
+    with open(os.path.join(blank, "system", "kernel.lua"), "rb") as f:
+        check(f.read().startswith(PACK_MAGIC), "repair packs Phoenix's code")
+    installed_kernel = read_installed(os.path.join(blank, "system", "kernel.lua"))
     source_kernel = open(os.path.join(REPO, "system", "kernel.lua"), encoding="latin-1").read()
     check("-- " not in installed_kernel.split("\n")[0] and len(installed_kernel) < len(source_kernel) * 0.85
           and installed_kernel.count("\n") == source_kernel.count("\n"),
@@ -2196,10 +2242,14 @@ def main():
 
     log = open(os.path.join(root, "etc", "events.log")).read()
     check("aaron signed in" in log and "Failed sign-in" in log and "Shutting down" in log, "event log records sign-ins and power")
-    used = os.path.getsize(os.path.join(REPO, "startup.lua")) + sum(
-        os.path.getsize(os.path.join(base, f))
-        for item in ("system", "lib", "apps") for base, _dirs, files in os.walk(os.path.join(REPO, item)) for f in files)
-    print(f"all {passed} checks passed; Phoenix OS takes {used / 1024:.0f} KB of the computer's 976 KB")
+    # as CC counts it on the installed computer: every file and folder takes at least 500 bytes
+    fresh = os.path.join(tempfile.mkdtemp(prefix="phoenix-size-"), "c")
+    install(fresh)
+    used = max(500, os.path.getsize(os.path.join(fresh, "startup.lua")))
+    for item in ("system", "lib", "apps"):
+        for base, _dirs, files in os.walk(os.path.join(fresh, item)):
+            used += 500 + sum(max(500, os.path.getsize(os.path.join(base, f))) for f in files)
+    print(f"all {passed} checks passed; Phoenix OS takes {used / 1024:.0f} KB of the computer's 976 KB once installed")
     shutil.rmtree(tmp, ignore_errors=True)
 
 

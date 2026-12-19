@@ -1,9 +1,9 @@
 # Files the installer and updater download. Rebuild with: python3 tools/mkmanifest.py
 # version = 1.0.0-dev
-# build = 1d5ccd94bbfdf856
-# date = 2026-12-18T23:55
+# build = 7aed358a0ce625be
+# date = 2026-12-19T00:09
 # hash startup.lua 4836be490f96587e
-# hash system/boot.lua 7bba70d2ac2074e8
+# hash system/boot.lua 1cbfc0b5d456d34b
 # hash system/desktop.lua aa7c61a19506130e
 # hash system/eula-apps.txt 70a123a998fdf769
 # hash system/eula.txt 32d0ceb2e811c692
@@ -14,17 +14,18 @@
 # hash system/theme.lua 67c500cc154dae34
 # hash system/users.lua 9da53a5233fcc663
 # hash system/wallpaper.lua f40a6ba20ed247bb
-# hash system/whatsnew.txt 4e120b6890090cf0
+# hash system/whatsnew.txt 49180a29ad994312
 # hash system/wipe.lua 955bff3a2ec44a84
 # hash system/wm.lua 47f892448de5aff3
 # hash lib/codeview.lua 3b7a010fde0d5f82
 # hash lib/icons.lua b48491b164ee5bd1
 # hash lib/installer.lua 8f7880c9a27796c2
+# hash lib/pack.lua 1fdb3666f036fced
 # hash lib/printing.lua 7be82f0c18e6c599
 # hash lib/sha256.lua 8f14e52c9a86176f
 # hash lib/trash.lua a8b47d347984d557
 # hash lib/ui.lua f064997a0ed987fa
-# hash lib/update.lua 1dff69eaceafc44e
+# hash lib/update.lua 4e30d4df39d8f3bd
 # hash apps/addprog/app.cfg 06a9df36e107a9e1
 # hash apps/addprog/main.lua 590072a940f9e48a
 # hash apps/bin/app.cfg 15b7cc927b81bd4c
@@ -71,6 +72,7 @@ system/wm.lua
 lib/codeview.lua
 lib/icons.lua
 lib/installer.lua
+lib/pack.lua
 lib/printing.lua
 lib/sha256.lua
 lib/trash.lua

@@ -13,7 +13,9 @@ On an **Advanced Computer**, run:
 wget run https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/main/install.lua
 ```
 
-Agree to the licence and the computer restarts into first-run setup, where you make the
+It takes about 190 KB of the computer's 1 MB: Lua files are slimmed (no comments or
+indents) and Phoenix's own code is packed (`lib/pack.lua`), then unpacked as it's read,
+so programs see normal files. Agree to the licence and the computer restarts into first-run setup, where you make the
 administrator account. It keeps itself up to date from then on.
 
 Help pages: <https://phoenixsoftwaremx.github.io/phoenix/help/>
