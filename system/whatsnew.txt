@@ -1,4 +1,8 @@
-# id = 1.0.0
+# id = 1.0.1
+## 1.0.1
+- The folders Phoenix OS can't do without (installed apps, accounts and settings, and everyone's files) can't be deleted or moved by accident any more, even by an administrator. What's inside them can still be deleted as usual.
+- Ember Store: CCDoom is now Verified.
+
 ## 1.0.0
 Phoenix OS 1.0.0 is the first full release.
 - Phoenix OS takes about half the space it did: its own files are packed, and unpacked as they're read, so everything works as before. Run Repair once (Settings > Updates) to pack an existing install. A bar on the start-up screen shows it loading.

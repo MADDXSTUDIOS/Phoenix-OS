@@ -1,7 +1,7 @@
 # Phoenix OS
 
 A Windows-style desktop operating system for CC: Tweaked **advanced computers**
-(Minecraft 1.21.1), by Phoenix Software. Current release: **Phoenix OS Standard 1.0.0**.
+(Minecraft 1.21.1), by Phoenix Software. Current release: **Phoenix OS Standard 1.0.1**.
 
 Website: <https://phoenixsoftwaremx.github.io/phoenix/>
 
