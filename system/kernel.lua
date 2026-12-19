@@ -65,6 +65,16 @@ local function core(path)
 end
 K.coreOpen = false
 
+-- Folders Phoenix can't do without: installed apps (/opt), accounts and settings
+-- (/etc) and everyone's files (/usr). Their contents can change; the folders
+-- themselves can't be deleted or moved, by anyone (Wipe runs as the system).
+local ESSENTIAL = { opt = true, etc = true, usr = true }
+local function essential(p, path)
+    if p and p.system then return false end
+    return ESSENTIAL[combine(path, ""):lower()] == true
+end
+local function keepOut(path) return "/" .. combine(path, "") .. ": Phoenix OS needs this folder" end
+
 -- May process p write to path? Asks the person when it has to.
 local function guardWrite(p, path)
     if not p or p.system or p.sysTrust or not protected(path) then return true end
@@ -195,6 +205,7 @@ local function patchFs()
         realfs[n] = function(path, ...)
             path = mine(path, true)
             if not can(K.current, path, true) then error(denied(path), 2) end
+            if n == "delete" and essential(K.current, path) then error(keepOut(path), 2) end
             if not guardWrite(K.current, path) then error(blocked(path), 2) end
             K.fsChanged = true
             return o[n](path, ...)
@@ -250,6 +261,7 @@ local function patchFs()
         local p = K.current
         if not can(p, from, true) then error(denied(from), 2) end
         if not can(p, to, true) then error(denied(to), 2) end
+        if essential(p, from) then error(keepOut(from), 2) end
         if not guardWrite(p, from) then error(blocked(from), 2) end
         if not guardWrite(p, to) then error(blocked(to), 2) end
         K.fsChanged = true
