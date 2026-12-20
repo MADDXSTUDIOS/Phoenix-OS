@@ -147,7 +147,19 @@ end
 
 ------------------------------------------------------------------ Ember Store
 -- The store's app list lives in its own repo, MADDXSTUDIOS/EmberStorePhoenixOS.
-local CATALOGUE = "https://raw.githubusercontent.com/MADDXSTUDIOS/EmberStorePhoenixOS/main/apps.cfg"
+-- A development build following the dev branch reads the list (and Phoenix
+-- Software's own app files) from that repo's dev branch too, so new apps and
+-- layout changes can be tested before they reach everyone. If the dev list
+-- can't be loaded, the main list is used instead and catalogue() says so, so
+-- the Store can warn about it. Release builds always read main.
+local STORE_BASE = "https://raw.githubusercontent.com/MADDXSTUDIOS/EmberStorePhoenixOS/"
+
+local function storeBranch()
+    if not (phoenix and phoenix.dev) then return "main" end
+    local ok, update = pcall(require, "update")
+    local branch = ok and update.getBranch and update.getBranch() or "main"
+    return branch == "dev" and "dev" or "main"
+end
 
 local function get(url, binary)
     if not http then return nil, "The internet (http) is turned off on this server" end
@@ -174,7 +186,9 @@ end
 
 -- The last list that loaded, kept in the user's home folder: if the store's list is
 -- ever broken or can't be reached, the store shows that one instead of nothing.
-local function cachePath() return "/usr/" .. phoenix.user() .. "/.storecache" end
+local function cachePath(branch)
+    return "/usr/" .. phoenix.user() .. "/.storecache" .. (branch == "dev" and "-dev" or "")
+end
 
 -- Returns the list of apps, or nil and an error. A third result, true, means it's the
 -- saved copy (the live one was broken or unreachable).
@@ -183,36 +197,65 @@ local function cachePath() return "/usr/" .. phoenix.user() .. "/.storecache" en
 -- is newest, then reading the list from that exact commit, always gets the real one.
 -- (If GitHub's API can't be reached, or its hourly limit is used up, the normal
 -- address is used instead.)
-local STORE_API = "https://api.github.com/repos/MADDXSTUDIOS/EmberStorePhoenixOS/commits/main"
-local function latestList()
-    local ok, res = pcall(http.get, STORE_API)
+local function latestList(branch)
+    local ok, res = pcall(http.get, "https://api.github.com/repos/MADDXSTUDIOS/EmberStorePhoenixOS/commits/" .. branch)
     if ok and res then
         local sha = (res.readAll() or ""):match('"sha"%s*:%s*"(%x+)"')
         res.close()
         if sha then
-            local body = get(CATALOGUE:gsub("/main/apps%.cfg$", "/" .. sha .. "/apps.cfg"))
+            local body = get(STORE_BASE .. sha .. "/apps.cfg")
             if body then return body end
         end
     end
-    return get(CATALOGUE)
+    return get(STORE_BASE .. branch .. "/apps.cfg")
 end
 
-function I.catalogue()
+-- On the dev list, Phoenix Software's own app files come from the dev branch
+-- as well (the list's links point at main): a new app that only exists on dev
+-- can then be installed, and layout changes are what actually gets tested.
+-- Other people's apps keep the links their listing gives.
+local function devFiles(list)
+    for _, app in ipairs(list) do
+        for name, url in pairs(app.files) do
+            if type(url) == "string" then app.files[name] = url:gsub("^(https://raw%.githubusercontent%.com/MADDXSTUDIOS/EmberStorePhoenixOS/)main/", "%1dev/") end
+        end
+        if type(app.versionUrl) == "string" then
+            app.versionUrl = app.versionUrl:gsub("^(https://raw%.githubusercontent%.com/MADDXSTUDIOS/EmberStorePhoenixOS/)main/", "%1dev/")
+        end
+    end
+    return list
+end
+
+local function loadList(branch)
     local body, err
-    if http then body, err = latestList() else body, err = get(CATALOGUE) end
+    if http then body, err = latestList(branch) else body, err = get(STORE_BASE .. branch .. "/apps.cfg") end
     local list = body and parseCatalogue(body)
     if list then
-        local f = fs.open(cachePath(), "w")
+        local f = fs.open(cachePath(branch), "w")
         if f then f.write(body) f.close() end
-        return list
+        return branch == "dev" and devFiles(list) or list
     end
-    local f = fs.open(cachePath(), "r")
+    return nil, err, body ~= nil
+end
+
+-- Returns the list, or nil and an error. A third result, true, means it's the
+-- saved copy. A fourth, true, means this is a dev build that had to fall back
+-- to the main list (the dev one couldn't be loaded).
+function I.catalogue()
+    local branch = storeBranch()
+    local list, err, broken = loadList(branch)
+    if list then return list end
+    if branch == "dev" then
+        local main = loadList("main")
+        if main then return main, nil, nil, true end
+    end
+    local f = fs.open(cachePath(branch), "r")
     if f then
         local saved = parseCatalogue(f.readAll() or "")
         f.close()
-        if saved then return saved, nil, true end
+        if saved then return branch == "dev" and devFiles(saved) or saved, nil, true end
     end
-    if not body then return nil, err end
+    if not broken then return nil, err end
     return nil, "The store's app list is broken. Try again in a few minutes."
 end
 

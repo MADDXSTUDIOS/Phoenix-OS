@@ -15,6 +15,7 @@ local search -- the search box (made again whenever the window's laid out)
 local showing                    -- the app whose page is open, or nil
 local scroll = 0
 local status = ""
+local fellBack = false  -- dev build showing the main list (dev list failed)
 local busy = false
 
 local ORANGE, DARK = colors.orange, colors.gray
@@ -28,12 +29,13 @@ local function load()
     status = "Loading the store..."
     form:draw()
     local saved
-    apps, loadErr, saved = installer.catalogue()
+    apps, loadErr, saved, fellBack = installer.catalogue()
     refreshInstalled()
     latest = {}
     if apps then
         for _, app in ipairs(apps) do latest[app.id] = installer.latest(app) end
-        status = saved and "Couldn't load the new list: showing the saved one" or ""
+        status = fellBack and "Dev list failed: showing main Store"
+            or saved and "Couldn't load the new list: showing the saved one" or ""
     else
         status = loadErr
     end
@@ -260,6 +262,12 @@ local function grid(x, y, w, list)
 end
 
 local function drawHome(x, y, w)
+    if fellBack then
+        mfill(x, y, w, 2, ORANGE)
+        mwrite(x + 1, y, ui.fit("\19 Dev catalogue didn't load", w - 2), colors.white, ORANGE)
+        mwrite(x + 1, y + 1, ui.fit("Showing the main Store instead.", w - 2), colors.white, ORANGE)
+        y = y + 3
+    end
     local feats = featuredApps()
     if query == "" and section == "explore" and #feats > 0 then
         featured = ((featured - 1) % #feats) + 1
