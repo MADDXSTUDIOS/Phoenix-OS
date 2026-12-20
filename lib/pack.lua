@@ -105,17 +105,25 @@ function P.unpack(s)
     if not P.isPacked(s) then return s end
     local o, on = {}, 0
     local i, n = #MAGIC + 1, #s
+    -- (damaged data stops with an error rather than reading past the end, copying
+    -- from before the start, or growing without limit)
+    local LIMIT = 4 * 1024 * 1024
     while i <= n do
         local t = byte(s, i)
         if t < 128 then
+            if i + t + 1 > n then error("packed file is damaged", 0) end
             for k = i + 1, i + t + 1 do on = on + 1; o[on] = byte(s, k) end
             i = i + t + 2
         else
+            if i + 2 > n then error("packed file is damaged", 0) end
             local len = t - 128 + MIN
-            local from = on - (byte(s, i + 1) * 256 + byte(s, i + 2))
+            local dist = byte(s, i + 1) * 256 + byte(s, i + 2)
+            local from = on - dist
+            if dist == 0 or from < 0 then error("packed file is damaged", 0) end
             for k = from + 1, from + len do on = on + 1; o[on] = o[k] end
             i = i + 3
         end
+        if on > LIMIT then error("packed file is damaged", 0) end
     end
     local parts = {}
     for k = 1, on, 4096 do parts[#parts + 1] = char(table.unpack(o, k, math.min(on, k + 4095))) end

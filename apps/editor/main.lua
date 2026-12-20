@@ -27,7 +27,9 @@ local function setPath(p)
     code = path ~= nil and path:lower():match("%.lua$") ~= nil
 end
 
+local MAX_OPEN = 512 * 1024 -- (bigger than a whole computer's disk: something's wrong)
 local function load(p)
+    if fs.getSize(p) > MAX_OPEN then return false, fs.getName(p) .. " is too big to open here" end
     local f = fs.open(p, "r")
     if not f then return false, "Couldn't open " .. p end
     area:setText(f.readAll() or "")
@@ -50,13 +52,38 @@ local function save(as)
         p = askPath(as and "Save as" or "Save")
         if not p then return false end
     end
-    local f, err = fs.open(p, "w")
+    -- Saved safely: written to a temporary file first and only swapped in once it's
+    -- all there, so a full disk can't leave you with half a file and no old one.
+    local text = area:getText()
+    local tmp = fs.combine(fs.getDir(p), "." .. fs.getName(p) .. ".saving")
+    local f, err = fs.open(tmp, "w")
     if not f then
-        ui.message(t, "Save", err or ("Couldn't save " .. p))
-        return false
+        -- (somewhere a temporary file can't go, like a protected folder: save directly)
+        f, err = fs.open(p, "w")
+        if not f then
+            ui.message(t, "Save", err or ("Couldn't save " .. p))
+            return false
+        end
+        f.write(text)
+        f.close()
+    else
+        f.write(text)
+        f.close()
+        if fs.getSize(tmp) < #text then
+            fs.delete(tmp)
+            ui.message(t, "Save", "Couldn't save " .. fs.getName(p) .. ": the disk is full. Your file wasn't changed.")
+            return false
+        end
+        local ok, why = pcall(function()
+            if fs.exists(p) then fs.delete(p) end
+            fs.move(tmp, p)
+        end)
+        if not ok then
+            pcall(fs.delete, tmp)
+            ui.message(t, "Save", tostring(why))
+            return false
+        end
     end
-    f.write(area:getText())
-    f.close()
     local was = code
     setPath(p)
     dirty = false

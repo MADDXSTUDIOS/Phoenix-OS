@@ -22,6 +22,15 @@ local function clamp(v, lo, hi)
     return v
 end
 
+-- Events a program may be waiting on (see ui.run)
+local KEEP = {
+    timer = true, alarm = true, http_success = true, http_failure = true, http_check = true,
+    websocket_success = true, websocket_failure = true, websocket_message = true, websocket_closed = true,
+    modem_message = true, rednet_message = true, task_complete = true, phoenix_fs = true, phoenix_event = true,
+    redstone = true, peripheral = true, peripheral_detach = true, disk = true, disk_eject = true,
+    monitor_resize = true, speaker_audio_empty = true,
+}
+
 local function fit(s, w)
     if #s > w then return s:sub(1, w) end
     return s .. (" "):rep(w - #s)
@@ -38,6 +47,7 @@ end
 
 -- Word-wrap text to a width. Returns a list of lines.
 function ui.wrap(text, width)
+    width = math.max(1, math.floor(tonumber(width) or 1)) -- (0 or less would never finish)
     local lines = {}
     for para in (tostring(text) .. "\n"):gmatch("(.-)\n") do
         local line = ""
@@ -203,10 +213,14 @@ function ui.list(o)
     o.items, o.sel, o.top, o.focusable = o.items or {}, o.sel or 0, 1, true
     return setmetatable(o, List)
 end
+-- Keep the selected row in view, but only when the selection has just changed:
+-- otherwise scrolling with the wheel would keep snapping back to it.
 function List:ensure()
     local n = #self.items
     if self.sel > n then self.sel = n end
-    if self.sel > 0 then
+    local moved = self.sel ~= self.shownSel
+    self.shownSel = self.sel
+    if self.sel > 0 and moved then
         if self.sel < self.top then self.top = self.sel end
         if self.sel >= self.top + self.h then self.top = self.sel - self.h + 1 end
     end
@@ -474,15 +488,24 @@ function ui.contextMenu(t, x, y, items)
         if it[2] then it[2]() end
         return true, it[1]
     end
+    -- (like ui.run: events the program underneath is waiting on are handed back after,
+    -- and letting go of Ctrl while the menu's up still counts)
+    local held = {}
+    local function done(...)
+        for _, e in ipairs(held) do os.queueEvent(table.unpack(e, 1, e.n)) end
+        return ...
+    end
     while true do
         draw()
         local ev, a, b, c = os.pullEvent()
+        if KEEP[ev] then held[#held + 1] = table.pack(ev, a, b, c) end
+        if ev == "key_up" and (a == keys.leftCtrl or a == keys.rightCtrl) then ui.ctrl = false end
         if ev == "mouse_click" then
             if b >= x and b < x + w and c >= y and c < y + h then
                 local ok, label = pick(c - y + 1)
-                if ok then return label end
+                if ok then return done(label) end
             else
-                return nil
+                return done(nil)
             end
         elseif ev == "key" then
             if a == keys.down or a == keys.up then
@@ -493,12 +516,12 @@ function ui.contextMenu(t, x, y, items)
                 end
             elseif a == keys.enter then
                 local ok, label = pick(sel)
-                if ok then return label end
+                if ok then return done(label) end
             elseif a ~= keys.leftCtrl and a ~= keys.rightCtrl then
-                return nil
+                return done(nil)
             end
         elseif ev == "term_resize" then
-            return nil
+            return done(nil)
         end
     end
 end
@@ -738,15 +761,27 @@ function Form:event(ev, a, b, c)
 end
 
 -- Run a form until something sets form.done. Other events go to form.onEvent.
+-- A box shown while another form is running (a message, a prompt...) runs a loop of
+-- its own. Events it has no use for that the form underneath is waiting on (its
+-- timers, downloads, file and network events) are handed back afterwards, so the
+-- program's refreshes and downloads carry on instead of silently stopping.
+local depth = 0
 function ui.run(form)
     form.done = false
+    depth = depth + 1
+    local held = {}
     while not form.done do
         form:draw()
         local ev = table.pack(os.pullEvent())
-        if not form:event(table.unpack(ev, 1, ev.n)) and form.onEvent then
+        local used = form:event(table.unpack(ev, 1, ev.n))
+        if not used and form.onEvent then
             form.onEvent(table.unpack(ev, 1, ev.n))
+        elseif not used and depth > 1 and KEEP[ev[1]] then
+            held[#held + 1] = ev
         end
     end
+    depth = depth - 1
+    for _, ev in ipairs(held) do os.queueEvent(table.unpack(ev, 1, ev.n)) end
     form.t.setCursorBlink(false)
     return form.result
 end

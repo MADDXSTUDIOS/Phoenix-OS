@@ -115,8 +115,24 @@ function M.attach(area, isCode)
         if not code then return plainDraw(self, tt, f) end
         self:fix()
         -- carry long comments and strings down from the top of the file
+        -- What's open at the top of the screen (a long string or comment carried on
+        -- from above). Each line's result is remembered, so typing in a big file
+        -- doesn't mean colouring every line above the screen again on every key.
+        local cache = self.lexCache or {}
+        self.lexCache = cache
         local state
-        for i = 1, self.sy do _, state = M.lexLine(self.lines[i], state) end
+        for i = 1, self.sy do
+            local line, c = self.lines[i], cache[i]
+            local same = c and c.line == line and (c.inState == state or (c.inState and state
+                and c.inState.kind == state.kind and c.inState.eq == state.eq))
+            if same then
+                state = c.outState
+            else
+                local _, out = M.lexLine(line, state)
+                cache[i] = { line = line, inState = state, outState = out }
+                state = out
+            end
+        end
         for r = 1, self.h do
             local n = self.sy + r
             local line = self.lines[n]

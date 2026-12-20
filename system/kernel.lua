@@ -405,12 +405,55 @@ local function patchDebug()
     end
 end
 
+-- Downloads and websockets: the answer goes to the program that asked, not to every
+-- program (one program could otherwise read another's downloads). Each request is
+-- noted against the program making it; the matching event goes to that program.
+K.httpWaiting, K.httpChecking, K.wsWaiting, K.wsOwners = {}, {}, {}, {}
+local function patchHttp()
+    local h = realG.http
+    if type(h) ~= "table" then return end
+    orig.http = {}
+    for k, v in pairs(h) do orig.http[k] = v end
+    local function note(list, url)
+        local p = K.current
+        if not p or type(url) ~= "string" then return end
+        local q = list[url] or {}
+        list[url] = q
+        q[#q + 1] = p.pid
+    end
+    local function urlOf(a) return type(a) == "table" and a.url or a end
+    local function wrap(name, list)
+        local fn = orig.http[name]
+        if type(fn) ~= "function" then return end
+        h[name] = function(a, ...)
+            note(list, urlOf(a))
+            return fn(a, ...)
+        end
+    end
+    for _, n in ipairs({ "request", "get", "post" }) do wrap(n, K.httpWaiting) end
+    for _, n in ipairs({ "checkURL", "checkURLAsync" }) do wrap(n, K.httpChecking) end
+    for _, n in ipairs({ "websocket", "websocketAsync" }) do wrap(n, K.wsWaiting) end
+end
+
+-- The program that asked for url (oldest waiting first), or nil.
+local function asked(list, url)
+    local q = type(url) == "string" and list[url]
+    while q and #q > 0 do
+        local pid = table.remove(q, 1)
+        local p = K.procs[pid]
+        if #q == 0 then list[url] = nil end
+        if p and p.status == "alive" then return p end
+    end
+    if q then list[url] = nil end
+end
+
 local stringMeta
 function K.patch()
     patchFs()
     patchOs()
     patchTerm()
     patchDebug()
+    patchHttp()
     -- Stop programs reaching the shared string library through a string's metatable.
     stringMeta = getmetatable("")
     if type(stringMeta) == "table" then stringMeta.__metatable = false end
@@ -422,6 +465,7 @@ function K.unpatch()
     for k, v in pairs(orig.os) do realos[k] = v end
     for k, v in pairs(orig.term) do realterm[k] = v end
     for k, v in pairs(orig.debug) do realdebug[k] = v end
+    if orig.http and type(realG.http) == "table" then for k, v in pairs(orig.http) do realG.http[k] = v end end
     if type(stringMeta) == "table" then stringMeta.__metatable = nil end
 end
 
@@ -841,9 +885,19 @@ function K.spawn(o)
     p.co = ccreate(main)
     K.procs[p.pid] = p
     local args = o.args or {}
+    local starter = K.current
     K.resume(p, tunpack(args, 1, args.n or #args))
+    -- the new program ended the one that started it: that one stops here, not later
+    if starter and starter.status == "dead" and K.current == starter then error("Terminated", 0) end
     return p.pid
 end
+
+local MODAL_KEEP = {
+    timer = true, alarm = true, http_success = true, http_failure = true, http_check = true,
+    websocket_success = true, websocket_failure = true, websocket_message = true, websocket_closed = true,
+    modem_message = true, rednet_message = true, task_complete = true, phoenix_fs = true,
+    speaker_audio_empty = true, redstone = true, peripheral = true, peripheral_detach = true, disk = true, disk_eject = true,
+}
 
 -- Show a system dialog for process p and wait (inside p) until it's answered.
 -- build(form, w, h, finish) fills the dialog; finish(value) closes it and becomes
@@ -885,8 +939,15 @@ function K.modal(p, window, build, stillNeeded)
     K.modalOwner.dialog = pid
     local dialog = K.procs[pid]
     if dialog and dialog.win then sys.wm.focusWindow(dialog.win) end
-    while not answered and dialog and dialog.status == "alive" do cyield() end
+    -- the program waits here: events meant for it meanwhile (its timers, downloads,
+    -- network messages) are handed back once the box is answered, not lost
+    local held = {}
+    while not answered and dialog and dialog.status == "alive" do
+        local ev = tpack(cyield())
+        if MODAL_KEEP[ev[1]] then held[#held + 1] = ev end
+    end
     K.modalBusy, K.modalOwner = false, nil
+    for _, ev in ipairs(held) do realos.queueEvent(tunpack(ev, 1, ev.n)) end
     return answer
 end
 
@@ -1064,6 +1125,38 @@ end
 -- Apps are folders holding app.cfg + main.lua: built-in ones in /apps, installed
 -- programs in /opt. An app goes in the Start menu's "Programs" sub-menu unless its
 -- app.cfg names another group (group = "Utilities") or none (group = false).
+-- An app's settings come from its own app.cfg, which anyone could have written: tidy
+-- anything Phoenix leans on, so one bad file can't stop the desktop drawing.
+local function goodIcon(icon)
+    if type(icon) ~= "table" or #icon == 0 then return false end
+    local width
+    for _, row in ipairs(icon) do
+        if type(row) ~= "table" or type(row[1]) ~= "string" or type(row[2]) ~= "string" or type(row[3]) ~= "string" then return false end
+        if #row[1] ~= #row[2] or #row[1] ~= #row[3] or #row[1] == 0 then return false end
+        if not (row[2]:match("^[0-9a-fA-F_X]+$") and row[3]:match("^[0-9a-fA-F_X]+$")) then return false end
+        width = width or #row[1]
+        if #row[1] ~= width then return false end
+    end
+    return true
+end
+function K.cleanApp(app)
+    app.order = tonumber(app.order)
+    if type(app.group) ~= "string" and app.group ~= false and app.group ~= nil then app.group = nil end
+    if app.icon ~= nil and not goodIcon(app.icon) or app.iconBig ~= nil and not goodIcon(app.iconBig) then
+        -- a broken icon: its letter tile instead
+        local ok, icons = pcall(dofile, "/lib/icons.lua")
+        if ok and type(icons) == "table" and icons.letter then
+            local okL, small, big = pcall(icons.letter, app.name)
+            if okL then app.icon, app.iconBig = small, big else app.icon, app.iconBig = nil, nil end
+        else
+            app.icon, app.iconBig = nil, nil
+        end
+    end
+    for _, k in ipairs({ "w", "h", "minW", "minH" }) do
+        if app[k] ~= nil and type(app[k]) ~= "number" then app[k] = tonumber(app[k]) end
+    end
+end
+
 function K.scanApps()
     K.apps, K.appOrder = {}, {}
     for _, root in ipairs({ "/apps", "/opt" }) do
@@ -1078,6 +1171,7 @@ function K.scanApps()
                     -- Shell tools (from the Ember Store) are commands, not apps
                     if type(app) == "table" and type(app.name) == "string" and not app.tool then
                         app.id, app.dir = id, dir
+                        K.cleanApp(app)
                         if app.group == nil then app.group = "Programs" end
                         if app.group == false then app.group = nil end
                         K.apps[id] = app
@@ -1348,13 +1442,23 @@ end
 local function shareOffer(msg)
     -- the same offer can arrive twice when both computers share two networks
     K.share.seen = K.share.seen or {}
-    if K.share.seen[msg.xfer] then return end
+    if msg.xfer == nil or K.share.seen[msg.xfer] then return end
+    -- (only the recent ones are remembered, so it can't grow forever)
+    K.share.seenCount = (K.share.seenCount or 0) + 1
+    if K.share.seenCount > 200 then K.share.seen, K.share.seenCount = {}, 1 end
     K.share.seen[msg.xfer] = true
     local function no(why) shareSend({ t = "answer", to = msg.from, xfer = msg.xfer, ok = false, why = why }) end
     if not K.shareReceiving() then return no("isn't accepting files") end
     if K.share.incoming then return no("is busy with another transfer") end
     local files = msg.files
     if type(files) ~= "table" or #files == 0 or #files > 100 then return no("couldn't read the request") end
+    -- every file has to be described properly before anything's set up: a bad one
+    -- from another computer mustn't leave this one stuck "busy" for good
+    for _, f in ipairs(files) do
+        if type(f) ~= "table" or type(f.name) ~= "string" or f.name == "" or #f.name > 200 then
+            return no("couldn't read the request")
+        end
+    end
     local total = tonumber(msg.total) or 0
     if total > K.SHARE_MAX then return no("only takes up to " .. sizeText(K.SHARE_MAX) .. " at once") end
     if total + 8192 > orig.fs.getFreeSpace("/") then return no("doesn't have enough space") end
@@ -2597,6 +2701,21 @@ local function dispatch(ev)
         if not ok then K.log("ERROR", "File share: " .. tostring(err)) end
     elseif name == "term_resize" then
         sys.wm.resize()
+    elseif name == "http_success" or name == "http_failure" or name == "http_check"
+        or name == "websocket_success" or name == "websocket_failure" then
+        local list = (name == "http_check" and K.httpChecking) or (name:sub(1, 9) == "websocket" and K.wsWaiting) or K.httpWaiting
+        local p = asked(list, ev[2])
+        if p then
+            if name == "websocket_success" then K.wsOwners[ev[2]] = p.pid end
+            K.resume(p, tunpack(ev, 1, ev.n))
+        else
+            -- nobody on record (asked before Phoenix was watching): as before, to everyone
+            for _, q in ipairs(K.list()) do K.resume(q, tunpack(ev, 1, ev.n)) end
+        end
+    elseif (name == "websocket_message" or name == "websocket_closed") and K.wsOwners[ev[2]] then
+        local p = K.procs[K.wsOwners[ev[2]]]
+        if name == "websocket_closed" then K.wsOwners[ev[2]] = nil end
+        if p then K.resume(p, tunpack(ev, 1, ev.n)) end
     else
         -- Everything else (network, peripherals, redstone, http...) goes to every program.
         for _, p in ipairs(K.list()) do K.resume(p, tunpack(ev, 1, ev.n)) end

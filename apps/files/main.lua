@@ -153,6 +153,13 @@ local function load()
 end
 
 local function selected() return entries[list.sel] end
+-- The selected file or folder, for Cut, Copy, Delete and the like. (On This
+-- Computer the rows are drives and places, not files: nothing for those to act on.)
+local function selectedFile()
+    local e = entries[list.sel]
+    if not e or type(e.name) ~= "string" or e.go or e.header then return nil end
+    return e
+end
 local function pathOf(e) return "/" .. fs.combine(dir, e.name) end
 
 local layout
@@ -241,19 +248,19 @@ local function open()
 end
 
 local function edit()
-    local e = selected()
+    local e = selectedFile()
     if not e or e.dir then return end
     phoenix.open(pathOf(e), "edit")
 end
 
 local function view()
-    local e = selected()
+    local e = selectedFile()
     if not e or e.dir then return end
     phoenix.open(pathOf(e), "view")
 end
 
 local function run()
-    local e = selected()
+    local e = selectedFile()
     if not e or e.dir then return end
     local ok, err = phoenix.run(pathOf(e))
     if not ok then ui.message(t, "Files", tostring(err)) end
@@ -296,7 +303,7 @@ local function newItem()
 end
 
 local function rename()
-    local e = selected()
+    local e = selectedFile()
     if not e then return end
     local name = ui.prompt(t, "Rename", "New name:", e.name)
     if name and name:match("%S") and name ~= e.name and not badName(name) then
@@ -308,7 +315,7 @@ end
 -- Delete goes to the Recycle Bin. If that can't be done (say, a read-only disk),
 -- offer to delete for good instead.
 local function delete()
-    local e = selected()
+    local e = selectedFile()
     if not e then return end
     local ok, err = trash.put(pathOf(e))
     if not ok and tostring(err):find("needs this folder", 1, true) then
@@ -333,7 +340,7 @@ local function readClip()
 end
 
 local function setClip(mode)
-    local e = selected()
+    local e = selectedFile()
     if not e then return end
     local f = fs.open(CLIP, "w")
     if not f then return end
@@ -343,6 +350,7 @@ local function setClip(mode)
 end
 
 local function paste()
+    if dir == PC or dir == "::bin" then return end -- nowhere to paste into
     local c = readClip()
     if not c then return end
     if c.mode == "cut" and fs.getDir(c.path) == fs.combine(dir, "") then return end -- same folder, nothing to do
@@ -360,7 +368,7 @@ end
 
 -- A shortcut on the desktop pointing at the selected file or folder.
 local function shortcut()
-    local e = selected()
+    local e = selectedFile()
     if not e then return end
     if not fs.isDir(DESKTOP) then fs.makeDir(DESKTOP) end
     local label = e.name:gsub("%.lnk$", "")
@@ -418,7 +426,7 @@ end
 -- there accepts. Esc stops waiting.
 -- Print a text file straight from Files (same print box as Text Editor).
 local function printFile()
-    local e = selected()
+    local e = selectedFile()
     if not e or e.dir then return end
     local path = pathOf(e)
     if fs.getSize(path) > 64 * 1024 then ui.message(t, "Print", e.name .. " is too big to print.") return end
@@ -434,7 +442,7 @@ local function printFile()
 end
 
 local function sendTo()
-    local e = selected()
+    local e = selectedFile()
     if not e or e.header or e.go then return end
     local path = pathOf(e)
     local ok, err = phoenix.share.find()

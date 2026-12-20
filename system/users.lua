@@ -137,11 +137,20 @@ function U.verify(name, password)
     return U.get(name)
 end
 
+-- The sign-in and lock screens take up to 32 characters, so nothing longer can be
+-- set (it could never be typed in again).
+U.MAX_PASSWORD = 32
+local function tooLong(password)
+    return type(password) == "string" and #password > U.MAX_PASSWORD
+end
+local LONG = "Passwords can be up to " .. U.MAX_PASSWORD .. " characters"
+
 function U.add(name, password, admin)
     local ok, err = U.validName(name)
     if not ok then return false, err end
     if load().users[name] then return false, "That user already exists" end
     if type(password) ~= "string" then return false, "Bad password" end
+    if tooLong(password) then return false, LONG end
     local u = { admin = admin and true or false, created = os.epoch("utc") }
     if password == "" then u.nopass = true else
         u.salt = newSalt()
@@ -175,6 +184,7 @@ function U.setPassword(name, password)
     local u = load().users[name]
     if not u then return false, "No such user" end
     if type(password) ~= "string" then return false, "Bad password" end
+    if tooLong(password) then return false, LONG end
     if password == "" then
         u.nopass, u.salt, u.hash = true, nil, nil
     else
@@ -183,6 +193,7 @@ function U.setPassword(name, password)
         u.hash = hash(password, u.salt)
     end
     u.mustChange = nil
+    u.fails, u.lockUntil = nil, nil -- a new password starts with a clean slate
     save()
     return true
 end
@@ -194,7 +205,9 @@ function U.resetPassword(name, temp)
     local u = load().users[name]
     if not u then return false, "No such user" end
     if type(temp) ~= "string" or #temp < 4 then return false, "The temporary password needs at least 4 characters" end
+    if tooLong(temp) then return false, LONG end
     u.nopass, u.mustChange = nil, true
+    u.fails, u.lockUntil = nil, nil
     u.salt = newSalt()
     u.hash = hash(temp, u.salt)
     save()

@@ -40,6 +40,7 @@ local function layout()
     local w, h = t.getSize()
     form:clear()
     if not phoenix.isAdmin() then
+        list = nil -- (nothing to fill in until someone unlocks it)
         form:add(ui.label({ x = 2, y = 2, w = w - 2, text = "The event log is for administrators.", fg = colors.gray }))
         form:add(ui.button({ x = 2, y = 4, text = "Unlock", onClick = function()
             if phoenix.elevate("look at the event log") then layout() load() end
@@ -85,7 +86,7 @@ local function layout()
     form:setFocus(list)
 end
 
-form.onResize = function() layout() load() end
+form.onResize = function() layout() if list then load() end end
 layout()
 if list then load() end
 ui.run(form)

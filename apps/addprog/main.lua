@@ -58,6 +58,8 @@ end
 local layout
 function layout()
     local w, h = t.getSize()
+    -- what's been typed so far survives the window being resized
+    local keepSource, keepName = source and source.value or "", name and name.value or ""
     form:clear()
     form:add(ui.label({ x = 2, y = 1, text = "Pastebin code, link or a file" }))
     source = form:add(ui.input({ x = 2, y = 2, w = w - 12, placeholder = "e.g. n6T2tgzu" }))
@@ -116,6 +118,8 @@ function layout()
     form:add(ui.button({ x = w - 9, y = 13, text = "Remove", onClick = remove}))
     status = form:add(ui.label({ x = 2, y = h, w = w - 2, text = "", fg = colors.gray }))
     if not phoenix.isAdmin() then say("Adding or removing needs an administrator's password.") end
+    if keepSource ~= "" then source:set(keepSource) end
+    if keepName ~= "" then name:set(keepName) end
     form:setFocus(source)
     refresh()
 end

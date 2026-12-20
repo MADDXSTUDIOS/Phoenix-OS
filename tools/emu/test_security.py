@@ -141,6 +141,32 @@ def main():
     check("Create the administrator account" not in text(e3) and "can't be read" in text(e3),
           "with the backup damaged too, it says so instead of offering a new admin account")
     shot(e3, "97_accounts_damaged")
+    # #34 one program can't see another's downloads
+    web = os.path.join(os.path.dirname(root), "web")
+    os.makedirs(os.path.join(web, "secret"), exist_ok=True)
+    with open(os.path.join(web, "secret", "data.txt"), "w") as f:
+        f.write("top secret")
+    root2 = os.path.join(tempfile.mkdtemp(prefix="phoenix-sec2-"), "c")
+    T.install(root2)
+    e4 = boot_admin(root2, http_dir=web, http_prefix="https://example.com/")
+    home = os.path.join(root2, "usr", "aaron")
+    with open(os.path.join(home, "spy.lua"), "w") as f:
+        f.write("local t, r = os.startTimer(6)\nwhile true do\n  local e, a = os.pullEvent()\n"
+                "  if e == 'http_success' then r = 'SAW ' .. tostring(a) break elseif e == 'timer' and a == t then r = 'SAW NOTHING' break end\nend\n"
+                "local f = fs.open('/usr/aaron/spy.out', 'w') f.write(r) f.close()\n")
+    with open(os.path.join(home, "fetch.lua"), "w") as f:
+        f.write("local r = http.get('https://example.com/secret/data.txt') print('GOT', r and r.readAll())\n")
+    menu(e4, "Shell")
+    e4.run(0.5)
+    e4.type("spy.lua"); e4.key("enter"); e4.run(0.5)
+    menu(e4, "Shell")
+    e4.run(0.5)
+    e4.type("fetch.lua"); e4.key("enter"); e4.run(7)
+    out = text(e4)
+    e4.run(5)
+    check("top secret" in out, "the program that asked gets its download")
+    spied = open(os.path.join(home, "spy.out")).read() if os.path.exists(os.path.join(home, "spy.out")) else "?"
+    check(spied == "SAW NOTHING", "#34 another program doesn't see it (" + spied + ")")
     print(f"all {T.passed} security checks passed")
 
 

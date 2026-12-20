@@ -278,6 +278,8 @@ local function titleRow(win, w)
     local fg = hexOf[active and theme.titleActiveText or theme.titleInactiveText]
     local buttons = ""
     for _, b in ipairs(titleButtons(win)) do buttons = b[2] .. buttons end
+    -- a narrow window can't fit every button: the ones on the left go (close stays)
+    if #buttons > w then buttons = buttons:sub(#buttons - w + 1) end
     local room = w - #buttons
     local title = " " .. win.title
     if #title > room then title = title:sub(1, math.max(0, room - 1)) .. " " end

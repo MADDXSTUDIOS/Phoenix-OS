@@ -121,6 +121,14 @@ local function unlockButton(x, y)
     form:add(ui.button({ x = x, y = y, text = "Unlock settings", onClick = function()
         if phoenix.elevate("change settings for this computer") then
             admin = true
+            -- the admins-only page appears too (before About, which stays last)
+            local has = false
+            for _, n in ipairs(pages) do if n == "Security" then has = true end end
+            if not has then
+                local at = #pages
+                table.insert(pages, at, "Security")
+                if page >= at then page = page + 1 end -- stay on the page you were on
+            end
             rebuild()
         end
     end }))

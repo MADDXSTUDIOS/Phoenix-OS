@@ -1017,6 +1017,11 @@ def main():
         f.write('print("hi")\n')
     manifest = open(os.path.join(REPO, "manifest.txt")).read()
     manifest = manifest.replace("# build = ", "# build = new") + "apps/hello/app.cfg\napps/hello/main.lua\n"
+    # (every file needs its fingerprint in the list, or the updater refuses it)
+    import hashlib
+    for rel in ("apps/hello/app.cfg", "apps/hello/main.lua"):
+        data = open(os.path.join(remote, rel), "rb").read()
+        manifest = "# hash %s %s\n" % (rel, hashlib.sha256(data).hexdigest()[:16]) + manifest
     # a higher version number than what's installed (the emulator has no GitHub API to look
     # builds up exactly, so the background check goes by version numbers)
     oldversion = re.search(r"# version = (\S+)", manifest).group(1)

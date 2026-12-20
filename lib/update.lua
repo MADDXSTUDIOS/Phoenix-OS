@@ -175,13 +175,26 @@ function U.download(info, progress)
     for _, path in ipairs((U.changed(info))) do
         if path == "lib/pack.lua" then table.insert(want, 1, path) else want[#want + 1] = path end
     end
+    -- only ever Phoenix OS's own repository: the branch this computer follows, or an
+    -- exact commit of it (so nothing can point an install at another branch or repo)
+    local prefix = "https://raw.githubusercontent.com/" .. U.REPO .. "/"
+    local ref = type(info.base) == "string" and info.base:sub(1, #prefix) == prefix and info.base:sub(#prefix + 1):match("^([%w._-]+)/$")
+    if not ref or ref:find("..", 1, true) or not (ref:match("^%x+$") and #ref >= 7 or ref == U.getBranch()) then
+        return nil, "That isn't where Phoenix OS updates come from"
+    end
     for i, path in ipairs(want) do
         if not managed(path) then return nil, "Refusing to write " .. path end
         if progress then progress(i - 1, #want, path) end
         local body, err = get(info.base .. path, true)
         if not body then return nil, "Failed on " .. path .. ": " .. tostring(err) end
+        -- every file must match its fingerprint in the file list (and the fingerprint
+        -- must be a real one: at least 16 characters)
         local expect = info.hashes and info.hashes[path]
-        if sha and expect and sha.hex(body):sub(1, #expect) ~= expect then
+        if not sha then return nil, "Can't check the downloads here" end
+        if type(expect) ~= "string" or #expect < 16 or not expect:match("^%x+$") then
+            return nil, path .. " has no proper fingerprint in the file list. Nothing was changed."
+        end
+        if sha.hex(body):sub(1, #expect) ~= expect then
             return nil, path .. " didn't download properly. Nothing was changed; try again."
         end
         got[path] = U.prepare(path, body, got["lib/pack.lua"], lists(info.files, "lib/pack.lua"))

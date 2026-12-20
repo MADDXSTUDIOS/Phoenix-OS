@@ -136,12 +136,20 @@ end
 
 local function readConfig()
     local cfg = { recovery = true }
-    if fs.exists("/etc/system.cfg") then
-        local f = fs.open("/etc/system.cfg", "r")
-        local data = textutils.unserialize(f.readAll() or "")
-        f.close()
-        if type(data) == "table" then for k, v in pairs(data) do cfg[k] = v end end
-    end
+    -- (a damaged or odd settings file, even a folder in its place, just means the
+    -- defaults: it must never stop Phoenix starting)
+    pcall(function()
+        if fs.exists("/etc/system.cfg") and not fs.isDir("/etc/system.cfg") then
+            local f = fs.open("/etc/system.cfg", "r")
+            if not f then return end
+            local data = textutils.unserialize(f.readAll() or "")
+            f.close()
+            if type(data) == "table" then
+                for k, v in pairs(data) do cfg[k] = v end
+                cfg.recovery = data.recovery ~= false -- only a real "false" turns it off
+            end
+        end
+    end)
     return cfg
 end
 local config = readConfig()

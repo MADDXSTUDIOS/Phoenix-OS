@@ -11,6 +11,7 @@ local installed = {}             -- [store id] = { version, name, id }
 local latest = {}                -- [store id] = newest version
 local section = "explore"        -- explore | installed | updates | a category name
 local query = ""
+local search -- the search box (made again whenever the window's laid out)
 local showing                    -- the app whose page is open, or nil
 local scroll = 0
 local status = ""
@@ -498,6 +499,8 @@ local function layout()
         x = w - sw, y = 1, w = sw, placeholder = "\26 Search apps", bg = colors.lightGray,
         onChange = function(self) query = self.value; scroll = 0; showing = nil end,
     }))
+    -- a resize keeps what was being searched for
+    if query ~= "" then search.value = query end
     form:add(main)
     form:add(statusLine)
     form:setFocus(main)
