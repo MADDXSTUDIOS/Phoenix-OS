@@ -5,6 +5,7 @@ lib/pack.lua) gets every file back as plain text and still starts. Then forward 
     CC_LUA=... python3 tools/emu/test_rollback.py <commit from before packing>
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,9 @@ import test_phoenix as T  # noqa: E402
 from emu import Emu  # noqa: E402
 
 check, text, menu = T.check, T.text, T.menu
-PREFIX = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/dev/"
+# a release build always follows main (only -dev builds can follow another branch)
+_VERSION = re.search(r'local VERSION = "([^"]+)"', open(os.path.join(T.REPO, "system", "boot.lua")).read()).group(1)
+PREFIX = "https://raw.githubusercontent.com/MADDXSTUDIOS/Phoenix-OS/" + ("dev" if _VERSION.endswith("-dev") else "main") + "/"
 
 
 def publish(commit, where):

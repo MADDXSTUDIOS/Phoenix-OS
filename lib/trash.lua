@@ -67,7 +67,14 @@ function T.list()
 end
 
 -- Put something back where it came from (with a new name if that's been taken since).
+-- An item's id is its file name in the bin: never a path (so "../.." can't reach
+-- anything outside the bin).
+local function goodId(id)
+    return type(id) == "string" and id ~= "" and id ~= "." and id ~= ".." and not id:find("[/\\]")
+end
+
 function T.restore(id)
+    if not goodId(id) then return nil, "It's not in the Recycle Bin any more" end
     local index = readIndex()
     local info = index[id]
     local src = fs.combine(bin(), id)
@@ -88,6 +95,7 @@ end
 
 -- Delete one thing in the bin for good.
 function T.purge(id)
+    if not goodId(id) then return nil, "It's not in the Recycle Bin" end
     local index = readIndex()
     local ok, err = pcall(fs.delete, fs.combine(bin(), id))
     if not ok then return nil, err end

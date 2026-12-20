@@ -925,8 +925,9 @@ def main():
     e.click(p[0] + 2, p[1], settle=0.2)
     p = e.find(" Password ")
     e.click(p[0] + 2, p[1], settle=0.3)
-    check("Reset olivia's password" in text(e), "Password with someone else picked offers a reset")
-    e.key("enter", settle=0.3)  # Reset is the default button
+    check("Temporary password for olivia" in text(e), "Password with someone else picked asks for a temporary one")
+    e.type("tmp1")
+    e.key("enter", settle=0.3)
     check("olivia  (password reset)" in text(e), "the list shows the reset")
     shot(e, "35_password_reset")
     close("Settings")
@@ -934,8 +935,11 @@ def main():
     rows = e.screen()
     y = next(i for i, r in enumerate(rows) if " olivia " in (" " + r + " ") and i < e.h - 2)
     e.click(rows[y].find("olivia") + 1, y + 1, settle=0.3)
-    e.key("enter", settle=0.3)  # no password now
-    check("Choose a new password" in text(e) and "was reset" in text(e), "after a reset she chooses a new password")
+    e.key("enter", settle=0.8)  # nothing typed: someone who doesn't know the temporary password
+    check("Choose a new password" not in text(e) and not desktop(e), "a reset account can't be claimed without the temporary password")
+    e.type("tmp1")
+    e.key("enter", settle=0.3)
+    check("Choose a new password" in text(e) and "temporary password" in text(e), "with it, she chooses a new password")
     shot(e, "36_new_password")
     e.key("enter")
     e.key("enter", settle=0.8)  # blank twice: no password

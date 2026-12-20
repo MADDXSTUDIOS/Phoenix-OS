@@ -92,10 +92,16 @@ function I.install(source, name, opts)
     return id
 end
 
+-- An app's id names its folder in /opt: letters, digits and dashes only (so it
+-- can never point anywhere else, like "../../system").
+local function goodId(id)
+    return type(id) == "string" and id ~= "" and id:match("^[%w_%-]+$") ~= nil
+end
+
 function I.uninstall(id)
+    if not goodId(id) or not fs.isDir("/opt/" .. id) then return nil, "No program called " .. tostring(id) end
     if not needAdmin("remove " .. tostring(id)) then return nil, "Only administrators can remove programs" end
-    local dir = "/opt/" .. tostring(id)
-    if type(id) ~= "string" or id:find("[/.]") or not fs.isDir(dir) then return nil, "No program called " .. tostring(id) end
+    local dir = "/opt/" .. id
     fs.delete(dir)
     phoenix.rescanApps()
     return true
@@ -105,6 +111,7 @@ end
 -- Give an installed program a different icon: an id from the built-in set, or
 -- "letter" for its letter tile.
 function I.setIcon(id, iconId)
+    if not goodId(id) then return nil, "No program called " .. tostring(id) end
     if not needAdmin("change the icon of " .. tostring(id)) then return nil, "Only administrators can change program icons" end
     local path = "/opt/" .. tostring(id) .. "/app.cfg"
     local f = fs.open(path, "r")
@@ -247,6 +254,14 @@ end
 -- anything is written, so a failed download leaves the old version working.
 -- progress(done, total, file) is called as files arrive.
 function I.installApp(app, progress)
+    if type(app) ~= "table" or not goodId(app.id) then return nil, "That isn't a program in the Ember Store" end
+    for name in pairs(type(app.files) == "table" and app.files or {}) do
+        -- each file lands in the app's own folder: plain names (or sub/folders), nothing climbing out
+        if type(name) ~= "string" or name == "" or name:sub(1, 1) == "/" or name:find("\\", 1, true) then return nil, "Bad file name in " .. app.id end
+        for part in name:gmatch("[^/]+") do
+            if part == "." or part == ".." then return nil, "Bad file name in " .. app.id end
+        end
+    end
     if not needAdmin("install " .. tostring(app.name)) then return nil, "Only administrators can install apps" end
     local names = {}
     for name in pairs(app.files) do

@@ -8,22 +8,51 @@ local PATH = "/etc/users.db"
 local ROUNDS = 200
 local db
 
+-- The accounts file is saved safely: written to users.db.new first, checked, then
+-- swapped in, with the previous copy kept as users.db.bak. A power cut or full disk
+-- mid-save leaves a good copy behind, and Phoenix reads whichever survives.
+local function readFile(path)
+    if not fs.exists(path) or fs.isDir(path) then return nil end
+    local f = fs.open(path, "r")
+    if not f then return nil end
+    local data = textutils.unserialize(f.readAll() or "")
+    f.close()
+    if type(data) == "table" and type(data.users) == "table" then return data end
+end
+
+local damaged = false
 local function load()
     if db then return db end
-    db = { users = {} }
-    if fs.exists(PATH) then
-        local f = fs.open(PATH, "r")
-        local data = textutils.unserialize(f.readAll() or "")
-        f.close()
-        if type(data) == "table" and type(data.users) == "table" then db = data end
+    db = readFile(PATH) or readFile(PATH .. ".bak") or readFile(PATH .. ".new")
+    if not db then
+        -- an accounts file that's there but unreadable is damaged, not "no accounts":
+        -- never treat it as a brand-new computer (that would let anyone make an admin)
+        damaged = fs.exists(PATH) or fs.exists(PATH .. ".bak")
+        db = { users = {} }
     end
     return db
 end
 
 local function save()
-    local f = fs.open(PATH, "w")
-    f.write(textutils.serialize(db))
+    local text = textutils.serialize(db)
+    local new = PATH .. ".new"
+    local f = fs.open(new, "w")
+    if not f then error("Couldn't save the accounts (is the disk full?)", 0) end
+    f.write(text)
     f.close()
+    if not readFile(new) then fs.delete(new) error("Couldn't save the accounts (is the disk full?)", 0) end
+    if fs.exists(PATH) then
+        if fs.exists(PATH .. ".bak") then fs.delete(PATH .. ".bak") end
+        fs.move(PATH, PATH .. ".bak")
+    end
+    fs.move(new, PATH)
+    damaged = false
+end
+
+-- The accounts file is there but can't be read (and nor can its backup).
+function U.damaged()
+    load()
+    return damaged
 end
 
 local function hash(password, salt)
@@ -158,12 +187,16 @@ function U.setPassword(name, password)
     return true
 end
 
--- An administrator resets someone's password: it's cleared, and they choose a new
--- one the next time they sign in.
-function U.resetPassword(name)
+-- An administrator resets someone's password to a temporary one (which they tell
+-- them); they sign in with it once and choose their own. (Never cleared to nothing:
+-- then whoever reached the sign-in screen first could claim the account.)
+function U.resetPassword(name, temp)
     local u = load().users[name]
     if not u then return false, "No such user" end
-    u.nopass, u.salt, u.hash, u.mustChange = true, nil, nil, true
+    if type(temp) ~= "string" or #temp < 4 then return false, "The temporary password needs at least 4 characters" end
+    u.nopass, u.mustChange = nil, true
+    u.salt = newSalt()
+    u.hash = hash(temp, u.salt)
     save()
     return true
 end

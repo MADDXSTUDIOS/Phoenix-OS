@@ -472,16 +472,45 @@ function K.makeEnv(p, dir)
     end
     if realG.getfenv then
         local rget, rset = realG.getfenv, realG.setfenv
+        -- Phoenix's own code runs in environments that hold `sys` (the whole system:
+        -- accounts, kernel, windows). A program asking for the environment of
+        -- anything like that, or of CraftOS itself, gets its own instead.
+        -- (CraftOS's own APIs, loaded with os.loadAPI, run in tables that fall back to
+        -- the real globals: those are shared by every program, so they're private too.)
+        local rgetmeta = orig.debug.getmetatable or getmetatable
+        local function private(t)
+            if t == realG then return true end
+            if type(t) ~= "table" then return false end
+            if rawget(t, "sys") == sys then return true end
+            local mt = rgetmeta(t)
+            return type(mt) == "table" and rawget(mt, "__index") == realG
+        end
         env.getfenv = function(f)
             if f == nil then f = 1 end
             if type(f) == "number" and f > 0 then f = f + 1 end
             local t = rget(f)
-            if t == realG then return env end
+            if private(t) then return env end
             return t
+        end
+        -- setfenv only on the program's own code: never CraftOS's, Phoenix's or built-in
+        -- functions (they're shared by every program: changing one breaks the computer)
+        local rinfo = orig.debug.getinfo
+        local function shared(fn)
+            if type(fn) ~= "function" or not rinfo then return false end
+            local ok, i = pcall(rinfo, fn, "S")
+            if not ok or type(i) ~= "table" then return true end
+            local src = tostring(i.source or "")
+            if i.what == "C" or src:find("<python>", 1, true) then return true end
+            for _, pre in ipairs({ "@/rom/", "@rom/", "@/system/", "@system/", "@/lib/", "@lib/", "@/apps/", "@apps/", "@bios", "=bios", "@/startup", "@startup" }) do
+                if src:sub(1, #pre) == pre then return true end
+            end
+            return false
         end
         env.setfenv = function(f, t)
             if type(f) == "number" and f > 0 then f = f + 1 end
-            if rget(f) == realG then error("setfenv: not permitted on system functions", 2) end
+            if type(f) == "function" and shared(f) then error("setfenv: not permitted on system functions", 2) end
+            if private(rget(f)) then error("setfenv: not permitted on system functions", 2) end
+            if private(t) then error("setfenv: not permitted", 2) end
             return rset(f, t)
         end
     end
@@ -673,6 +702,13 @@ end
 local function finish(p, ok, err)
     if p.status == "dead" then return end
     p.status = "dead"
+    -- it was waiting on a security box: close the box and free the way for the next
+    local mo = K.modalOwner
+    if mo and mo.p == p then
+        K.modalBusy, K.modalOwner = false, nil
+        local d = mo.dialog and K.procs[mo.dialog]
+        if d then K.kill(d) end
+    end
     if p.appSnap then pcall(installerCheck, p) end
     for id in pairs(p.timers) do
         K.timers[id] = nil
@@ -817,10 +853,17 @@ function K.modal(p, window, build, stillNeeded)
     -- prompt or a Shell tab): that's what gets paused while the box is up
     if K.current ~= p or not K.session or coroutine.running() == nil then return nil end
     while K.modalBusy do
+        -- the one asking (or its box) has gone without answering: don't stay jammed
+        local o = K.modalOwner
+        if not o or o.p.status ~= "alive" or (o.dialog and not K.procs[o.dialog]) then
+            K.modalBusy, K.modalOwner = false, nil
+            break
+        end
         cyield()
         if stillNeeded and not stillNeeded() then return nil, "skip" end
     end
     K.modalBusy = true
+    K.modalOwner = { p = p }
     local answer, answered
     local ui = sys.ui
     local pid = privileged(K.spawn, {
@@ -839,9 +882,11 @@ function K.modal(p, window, build, stillNeeded)
             ui.run(form)
         end,
     })
+    K.modalOwner.dialog = pid
     local dialog = K.procs[pid]
+    if dialog and dialog.win then sys.wm.focusWindow(dialog.win) end
     while not answered and dialog and dialog.status == "alive" do cyield() end
-    K.modalBusy = false
+    K.modalBusy, K.modalOwner = false, nil
     return answer
 end
 
@@ -894,7 +939,7 @@ end
 -- A program wants to shut down or restart the computer: ask whoever's using it.
 function K.askPower(p, action)
     local ui = sys.ui
-    local verb = action == "reboot" and "restart" or "shut down"
+    local verb = action == "reboot" and "restart" or action == "logoff" and "sign you out of" or "shut down"
     local head = ui.wrap(asker(p) .. " wants to " .. verb .. " the computer.", 34)
     local tail = ui.wrap("Anything not saved in other programs will be lost.", 34)
     local answer = K.modal(p, { title = "Phoenix", w = 40, h = #head + #tail + 6 }, function(form, w, h, finish)
@@ -902,7 +947,7 @@ function K.askPower(p, action)
         for _, l in ipairs(head) do form:add(ui.label({ x = 3, y = y, text = l })) y = y + 1 end
         y = y + 1
         for _, l in ipairs(tail) do form:add(ui.label({ x = 3, y = y, text = l, fg = colors.gray })) y = y + 1 end
-        local label = action == "reboot" and "Restart" or "Shut down"
+        local label = action == "reboot" and "Restart" or action == "logoff" and "Sign out" or "Shut down"
         -- Cancel has the keyboard: Enter means no
         form:add(ui.button({ x = w - 10, y = h - 1, w = 9, text = "Cancel", bg = colors.blue, fg = colors.white,
             onClick = function() finish(false) end }))
@@ -1471,6 +1516,8 @@ function K.makeApi(p)
             local q = K.procs[pid]
             if not q then return false, "No such process" end
             if not isAdmin() and q.user ~= p.user then return false, "Access denied" end
+            -- Phoenix's own (security boxes, the desktop...) only by Phoenix
+            if q.system and not p.system then return false, "Access denied" end
             K.kill(q)
             if q == p then error("Terminated", 0) end
             return true
@@ -1728,10 +1775,31 @@ function K.makeApi(p)
         return K.spawn({ path = path, name = name, args = tpack(...), hold = true, window = { title = name, w = 46, h = 15 } })
     end
 
+    -- Phoenix's own apps (Settings, Shell...) shut down when asked; anything else has
+    -- to ask whoever's using the computer first, like os.shutdown().
+    local function ownApp()
+        if p.system then return true end
+        local function ours(path)
+            path = combine(tostring(path or ""), "")
+            return path:sub(1, 5) == "apps/" or path:sub(1, 7) == "system/" or path:sub(1, 4) == "rom/"
+        end
+        if not ours(p.path) then return false end
+        -- a script run inside Phoenix's Shell is the script, not the Shell
+        local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
+        if type(prog) == "string" and combine(prog, "") ~= combine(p.path or "", "") and not ours(prog) then return false end
+        return true
+    end
+    local function powerFor(action)
+        return function()
+            if not ownApp() and not K.askPower(p, action) then return false end
+            K.power(action)
+            return true
+        end
+    end
     A.power = {
-        shutdown = function() K.power("shutdown") end,
-        reboot = function() K.power("reboot") end,
-        logoff = function() K.power("logoff") end,
+        shutdown = powerFor("shutdown"),
+        reboot = powerFor("reboot"),
+        logoff = powerFor("logoff"),
         lock = function() K.power("lock") end,
         -- delete every account, setting and Store app (and /usr unless keepFiles),
         -- then restart into first-run setup. Administrators only, and the administrator's
@@ -1781,10 +1849,10 @@ function K.makeApi(p)
             return ok, err
         end,
         -- Administrators: clear someone's password so they pick a new one at their next sign-in.
-        resetPassword = function(name)
+        resetPassword = function(name, temp)
             if not isAdmin() then return false, "Administrator rights needed" end
             if name == p.user then return false, "Use Password to change your own" end
-            local ok, err = privileged(sys.users.resetPassword, name)
+            local ok, err = privileged(sys.users.resetPassword, name, temp)
             if ok then K.log("WARN", p.user .. " reset the password for " .. name) end
             return ok, err
         end,
@@ -2413,6 +2481,7 @@ end
 
 function K.endSession()
     for _, p in ipairs(K.list()) do K.kill(p) end
+    K.modalBusy, K.modalOwner = false, nil
     if K.session then K.log("INFO", K.session.name .. " signed out") end
     local wasGuest = K.session and K.session.guest
     sys.desktop.stop()

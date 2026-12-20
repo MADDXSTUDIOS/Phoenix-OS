@@ -133,7 +133,13 @@ local files, version = {}, "?"
 for line in manifest:gmatch("[^\r\n]+") do
     local v = line:match("^#%s*version%s*=%s*(%S+)")
     if v then version = v end
-    if line:match("%S") and not line:match("^#") then files[#files + 1] = line end
+    if line:match("%S") and not line:match("^#") then
+        -- only Phoenix's own places: never accounts, settings or anyone's files
+        local ok = line == "startup.lua" or line:match("^system/") or line:match("^lib/") or line:match("^apps/")
+        for part in line:gmatch("[^/]+") do if part == "." or part == ".." then ok = false end end
+        if line:find("\\", 1, true) or line:find("//", 1, true) then ok = false end
+        if ok then files[#files + 1] = line end
+    end
 end
 if #files == 0 then return fail("Nothing to install", "The file list on GitHub is empty.") end
 

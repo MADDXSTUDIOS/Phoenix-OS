@@ -177,7 +177,7 @@ function L.newPassword(account)
         local pw, ph = 37, 12
         local px, py = panel(W, H, pw, ph)
         backdrop(form, W, H, panelPaint(px, py, pw, ph, "Choose a new password"))
-        form:add(ui.label({ x = px + 2, y = py + 2, w = pw - 4, text = "Your password was reset, " .. account.name .. ".", fg = colors.gray, bg = colors.white }))
+        form:add(ui.label({ x = px + 2, y = py + 2, w = pw - 4, text = "That was a temporary password, " .. account.name .. ".", fg = colors.gray, bg = colors.white }))
         form:add(ui.label({ x = px + 2, y = py + 3, w = pw - 4, text = "Leave it blank for no password.", fg = colors.gray, bg = colors.white }))
         local pass = field(form, px, py + 5, "Password", 21, "\7")
         local again = field(form, px, py + 7, "Confirm", 21, "\7")
@@ -198,6 +198,28 @@ function L.newPassword(account)
         again.onEnter = go
         form:add(ui.button({ x = px + pw - 13, y = py + 10, w = 11, text = "Continue", bg = colors.blue, fg = colors.white, onClick = go }))
         form:setFocus(pass)
+    end)
+end
+
+-- The accounts file is damaged (and its backup): don't treat it as a new computer.
+function L.damaged()
+    show(function(form, W, H)
+        local pw, ph = 42, 12
+        local px, py = panel(W, H, pw, ph)
+        backdrop(form, W, H, panelPaint(px, py, pw, ph, "Accounts can't be read"))
+        local lines = {
+            "The accounts file (/etc/users.db) is",
+            "damaged, and so is its backup.",
+            "",
+            "Restart and press F8 for recovery: from",
+            "there you can wipe the computer, or put",
+            "back a copy of users.db by hand.",
+        }
+        for i, l in ipairs(lines) do
+            form:add(ui.label({ x = px + 2, y = py + 1 + i, w = pw - 4, text = l, fg = colors.gray, bg = colors.white }))
+        end
+        form:add(ui.button({ x = px + pw - 12, y = py + 10, w = 10, text = "Restart", bg = colors.blue, fg = colors.white,
+            onClick = function() os.reboot() end }))
     end)
 end
 
@@ -314,6 +336,7 @@ local function showText()
 end
 
 function L.show()
+    if sys.users.damaged() then return L.damaged() end
     if sys.users.count() == 0 then return L.setup() end
     sys.kernel.wipeGuest() -- anything a guest left behind (say, the power went mid-session)
     if L.style() == "text" then return showText() end

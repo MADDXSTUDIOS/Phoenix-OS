@@ -259,16 +259,25 @@ local function run()
     if not ok then ui.message(t, "Files", tostring(err)) end
 end
 
+-- A name for a file or folder here: just a name, never a path ("../x" or "a/b"
+-- would put it somewhere else entirely).
+local function badName(name)
+    if name == "." or name == ".." or name:find("[/\\:*?\"<>|]") then
+        ui.message(t, "Files", "A name can't be . or .. or contain / \\ : * ? \" < > |")
+        return true
+    end
+end
+
 local function newFolder()
     local name = ui.prompt(t, "New folder", "Folder name:")
-    if name and name:match("%S") then
+    if name and name:match("%S") and not badName(name) then
         if try(fs.makeDir, fs.combine(dir, name)) then load() end
     end
 end
 
 local function newFile()
     local name = ui.prompt(t, "New text file", "File name:", "untitled.txt")
-    if not name or not name:match("%S") then return end
+    if not name or not name:match("%S") or badName(name) then return end
     local p = fs.combine(dir, name)
     if fs.exists(p) then ui.message(t, "Files", name .. " already exists.") return end
     local ok = try(function()
@@ -290,7 +299,7 @@ local function rename()
     local e = selected()
     if not e then return end
     local name = ui.prompt(t, "Rename", "New name:", e.name)
-    if name and name:match("%S") and name ~= e.name then
+    if name and name:match("%S") and name ~= e.name and not badName(name) then
         if fs.exists(fs.combine(dir, name)) then ui.message(t, "Files", name .. " already exists.") return end
         if try(fs.move, pathOf(e), fs.combine(dir, name)) then load() end
     end

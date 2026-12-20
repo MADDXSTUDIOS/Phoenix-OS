@@ -549,9 +549,10 @@ build[3] = function(x, w, h)
         -- an administrator with someone else picked resets theirs
         local picked = users[list.sel]
         if admin and picked and picked.name ~= user then
-            if ui.message(t, "Reset password", "Reset " .. picked.name .. "'s password? They'll choose a new one the next time they sign in.",
-                { "Reset", "Cancel" }) == 1 then
-                local ok, err = phoenix.users.resetPassword(picked.name)
+            local temp = ui.prompt(t, "Reset password", "Temporary password for " .. picked.name
+                .. " (tell them it: they'll choose their own when they sign in):", "", "\7")
+            if temp then
+                local ok, err = phoenix.users.resetPassword(picked.name, temp)
                 if not ok then ui.message(t, "Settings", err) end
                 rebuild()
             end

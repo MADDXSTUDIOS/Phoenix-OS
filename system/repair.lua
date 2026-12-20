@@ -14,7 +14,8 @@ if fs.exists("/etc/update.cfg") then
     local f = fs.open("/etc/update.cfg", "r")
     local cfg = textutils.unserialize(f.readAll() or "")
     f.close()
-    if type(cfg) == "table" and type(cfg.branch) == "string" and cfg.branch:match("^[%w._/-]+$") then branch = cfg.branch end
+    if type(cfg) == "table" and type(cfg.branch) == "string" and cfg.branch:match("^[%w._/-]+$")
+        and not cfg.branch:find("..", 1, true) and cfg.branch:sub(1, 1) ~= "/" then branch = cfg.branch end
 end
 
 print("Getting the Phoenix OS installer (" .. branch .. ")...")

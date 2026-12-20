@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Security checks from the Dec 2026 bug report: things a program or a person at the
+keyboard shouldn't be able to do.
+
+    CC_LUA=... python3 tools/emu/test_security.py
+"""
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import test_phoenix as T  # noqa: E402
+from emu import Emu  # noqa: E402
+
+check, text, shot, menu = T.check, T.text, T.shot, T.menu
+
+ESCAPE = r'''
+-- try to reach Phoenix's insides through the environment of any function we can see
+local found, tried = {}, 0
+local seen = {}
+local function walk(t, path, depth)
+    if seen[t] or depth > 4 then return end
+    seen[t] = true
+    for k, v in pairs(t) do
+        if type(v) == "function" then
+            tried = tried + 1
+            local ok, e = pcall(getfenv, v)
+            if ok and type(e) == "table" and (rawget(e, "sys") ~= nil or e.sys ~= nil) then found[#found + 1] = path .. "." .. tostring(k) end
+            local ok2 = pcall(setfenv, v, {})
+        elseif type(v) == "table" then
+            walk(v, path .. "." .. tostring(k), depth + 1)
+        end
+    end
+end
+walk(phoenix, "phoenix", 0)
+walk(fs, "fs", 0) walk(os, "os", 0) walk(term, "term", 0)
+local f = fs.open("/usr/guest_probe.txt", "w")
+print("tried " .. tried .. " functions, escapes: " .. #found)
+if #found > 0 then print(found[1]) end
+local still = phoenix.notify and true
+print("api still works: " .. tostring(pcall(phoenix.users.list)))
+'''
+
+
+def boot_admin(root, **kw):
+    e = Emu(T.LUA, root, **kw)
+    e.boot()
+    e.run(3)
+    e.type("Aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw")
+    e.key("enter", settle=1.5)
+    return e
+
+
+def run_script(e, root, name, code, settle=2):
+    with open(os.path.join(root, "usr", "aaron", name), "w") as f:
+        f.write(code)
+    menu(e, "Shell")
+    e.run(0.5)
+    e.type(name)
+    e.key("enter")
+    e.run(settle)
+    return text(e)
+
+
+def main():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-sec-"), "c")
+    T.install(root)
+    e = boot_admin(root)
+    out = run_script(e, root, "escape.lua", ESCAPE)
+    check("escapes: 0" in out, "#1 no function's environment gives a program Phoenix's insides")
+    check("api still works: true" in out, "and the phoenix API still works after the attempts")
+    # #7 a program can't shut the computer down without asking; can't kill Phoenix's own
+    with open(os.path.join(root, "usr", "aaron", "power.lua"), "w") as f:
+        f.write("print('result', phoenix.power.shutdown())\n")
+    e.type("power.lua"); e.key("enter"); e.run(1.5)
+    check(e.powered and "wants to shut" in text(e), "#7 phoenix.power.shutdown from a program asks first")
+    shot(e, "97_power_asks")
+    e.key("enter", settle=0.8)  # Cancel has the keyboard
+    check(e.powered and ("result false" in text(e) or "result#false" in text(e)), "Cancel keeps the computer on")
+    # #6 + #8: while that box is up, another window can't jump in front of it, and
+    # if the program asking goes away, the next box still works
+    with open(os.path.join(root, "usr", "aaron", "steal.lua"), "w") as f:
+        f.write("parallel.waitForAny(function() phoenix.power.reboot() end, function()\n"
+                "  sleep(1) phoenix.launch('taskmgr') sleep(4)\n"
+                "  local me for _, q in ipairs(phoenix.proc.list()) do if q.name == 'Shell' then me = q.pid end end\n"
+                "  for _, q in ipairs(phoenix.proc.list()) do if q.system then print('kill system', phoenix.proc.kill(q.pid)) end end\n"
+                "  sleep(1) phoenix.proc.kill(me) end)\n")
+    e.type("steal.lua"); e.key("enter"); e.run(1.5)
+    check("restart the computer" in text(e), "a second box comes up")
+    e.run(1.5)
+    rows = e.screen()
+    check("restart the computer" in text(e) and "Busy" in text(e), "a window opened meanwhile doesn't cover it")
+    e.type("x")
+    shot(e, "97b_box_stays_on_top")
+    e.run(5)
+    check("restart the computer" not in text(e) and e.powered, "when the program asking is ended, its box goes too")
+    menu(e, "Shell")
+    e.run(0.5)
+    e.type("power.lua"); e.key("enter"); e.run(1.5)
+    check("wants to shut" in text(e), "#6 and the next box still comes up (nothing jammed)")
+    e.key("enter", settle=0.8)
+
+    # #11 #17: names that try to climb out of their folder
+    with open(os.path.join(root, "usr", "aaron", "paths.lua"), "w") as f:
+        f.write("local I = require('installer') local T = require('trash')\n"
+                "print('A', I.installApp({ id = '../../system', name = 'Clock', files = { ['main.lua'] = 'x' } }))\n"
+                "print('B', I.installApp({ id = 'clock', name = 'Clock', files = { ['../../etc/users.db'] = 'x' } }))\n"
+                "print('C', I.uninstall(''))\n"
+                "print('D', I.setIcon('../../etc', 'letter'))\n"
+                "print('E', T.purge('../..'))\n"
+                "print('F', T.restore('../../etc'))\n")
+    menu(e, "Shell")
+    e.run(0.5)
+    e.type("paths.lua"); e.key("enter"); e.run(2)
+    out = text(e)
+    check(all(("%s#nil" % k) in out or ("%s nil" % k) in out for k in "ABCDEF"),
+          "#11 #17 ../ ids and file names are refused by the installer and the Recycle Bin")
+    check(os.path.isfile(os.path.join(root, "system", "kernel.lua")) and os.path.isdir(os.path.join(root, "usr", "aaron")),
+          "and nothing outside was touched")
+
+    # #3 the accounts file: saved with a backup; damaged isn't "no accounts"
+    etc = os.path.join(root, "etc")
+    check(os.path.isfile(os.path.join(etc, "users.db")), "the accounts file is there")
+    e.key("enter")  # (the account was saved twice by now: setup + sign-in), make sure a backup exists
+    good = open(os.path.join(etc, "users.db")).read()
+    with open(os.path.join(etc, "users.db.bak"), "w") as f:
+        f.write(good)
+    with open(os.path.join(etc, "users.db"), "w") as f:
+        f.write("{ users = { broken")  # half-written, like a power cut mid-save
+    e2 = Emu(T.LUA, root)
+    e2.boot()
+    e2.run(3)
+    check("Create the administrator account" not in text(e2) and "aaron" in text(e2).lower(),
+          "a half-written accounts file falls back to the backup (no new-admin setup)")
+    with open(os.path.join(etc, "users.db.bak"), "w") as f:
+        f.write("garbage")
+    e3 = Emu(T.LUA, root)
+    e3.boot()
+    e3.run(3)
+    check("Create the administrator account" not in text(e3) and "can't be read" in text(e3),
+          "with the backup damaged too, it says so instead of offering a new admin account")
+    shot(e3, "97_accounts_damaged")
+    print(f"all {T.passed} security checks passed")
+
+
+if __name__ == "__main__":
+    main()

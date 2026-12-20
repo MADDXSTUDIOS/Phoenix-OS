@@ -109,6 +109,15 @@ local function makeTerm(buf)
     return t
 end
 
+-- The security box that's up, if any: it keeps the front and the keyboard.
+local function modalWindow()
+    local K = sys.kernel
+    local o = K.modalOwner
+    local d = o and o.dialog and K.procs[o.dialog]
+    return d and d.status == "alive" and d.win or nil
+end
+WM.modalWindow = modalWindow
+
 function WM.create(proc, o)
     o = type(o) == "table" and o or {}
     local function num(v, default, lo, hi) return clamp(math.floor(tonumber(v) or default), lo, hi) end
@@ -138,6 +147,9 @@ function WM.create(proc, o)
     win.term = makeTerm(win.buf)
     WM.stack[#WM.stack + 1] = win
     WM.active = win
+    -- a new window can't open on top of a security box and take its keyboard
+    local m = modalWindow()
+    if m and m ~= win then WM.focusWindow(win) end
     WM.dirty = true
     return win
 end
@@ -160,6 +172,18 @@ function WM.destroy(win)
 end
 
 function WM.focusWindow(win)
+    local m = modalWindow()
+    if m and win ~= m then
+        -- something else wants the front while Phoenix is asking: it waits underneath
+        if win.state == "min" then win.state = win.restore or "normal" fitBuffer(win, true) end
+        for i, w in ipairs(WM.stack) do if w == win then table.remove(WM.stack, i) break end end
+        for i, w in ipairs(WM.stack) do
+            if w == m then table.insert(WM.stack, i, win) break end
+        end
+        WM.active = m
+        WM.dirty = true
+        return
+    end
     if win.state == "min" then
         win.state = win.restore or "normal"
         fitBuffer(win, true)

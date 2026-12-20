@@ -15,7 +15,14 @@ local LOCAL = "/system/manifest.txt"
 local CONFIG = "/etc/update.cfg"
 
 -- Only these places are ever written or cleaned up by an update.
+-- (A path with "." or ".." in it is never one of them: system/../etc/users.db would
+-- otherwise slip past, and system/./boot.lua past the packing rules.)
 local function managed(path)
+    if type(path) ~= "string" or path:find("\\", 1, true) then return false end
+    for part in path:gmatch("[^/]+") do
+        if part == "." or part == ".." then return false end
+    end
+    if path:find("//", 1, true) or path:sub(1, 1) == "/" then return false end
     return path == "startup.lua" or path:match("^system/") or path:match("^lib/") or path:match("^apps/")
 end
 
@@ -62,12 +69,16 @@ end
 function U.getBranch()
     if not isDev() then return "main" end
     local cfg = textutils.unserialize(readFile(CONFIG) or "") or {}
-    return type(cfg.branch) == "string" and cfg.branch or "main"
+    local b = cfg.branch
+    if type(b) ~= "string" or not b:match("^[%w._/-]+$") or b:find("..", 1, true) or b:sub(1, 1) == "/" then return "main" end
+    return b
 end
 
 function U.setBranch(branch)
     if not isDev() then return false, "Only development builds can change branch" end
-    if type(branch) ~= "string" or not branch:match("^[%w._/-]+$") then return false, "Bad branch name" end
+    if type(branch) ~= "string" or not branch:match("^[%w._/-]+$") or branch:find("..", 1, true) or branch:sub(1, 1) == "/" then
+        return false, "Bad branch name"
+    end
     local f, err = fs.open(CONFIG, "w")
     if not f then return false, err end
     f.write(textutils.serialize({ branch = branch }))
@@ -293,12 +304,32 @@ end
 function U.apply(info, got)
     local okP, oldPacker = pcall(dofile, "/lib/pack.lua")
     pcall(unpackApps, info, got, okP and type(oldPacker) == "table" and oldPacker or nil)
-    for path, body in pairs(got) do
+    -- Two steps, so a full disk or a failed write can't leave half an update:
+    -- 1. every new file is written next to the old one (name.phx-new) and checked;
+    --    if anything goes wrong, those are deleted and nothing has changed
+    -- 2. only then is each one swapped in (a quick rename each)
+    local TMP = ".phx-new"
+    local written = {}
+    local function undo()
+        for _, path in ipairs(written) do pcall(fs.delete, "/" .. path .. TMP) end
+    end
+    for path in pairs(got) do
         if not managed(path) then return nil, "Refusing to write " .. path end
-        local f, err = fs.open("/" .. path, "wb")
-        if not f then return nil, "Couldn't write " .. path .. ": " .. tostring(err) end
-        f.write(body)
+    end
+    for path, body in pairs(got) do
+        local ok, f = pcall(fs.open, "/" .. path .. TMP, "wb")
+        if not ok or not f then undo() return nil, "Couldn't write " .. path .. " (is the disk full?)" end
+        written[#written + 1] = path
+        local wrote = pcall(f.write, body)
         f.close()
+        if not wrote or fs.getSize("/" .. path .. TMP) ~= #body then
+            undo()
+            return nil, "Couldn't write " .. path .. " (is the disk full?)"
+        end
+    end
+    for _, path in ipairs(written) do
+        if fs.exists("/" .. path) then fs.delete("/" .. path) end
+        fs.move("/" .. path .. TMP, "/" .. path)
     end
     -- Remove files the new version no longer has.
     local keep = {}
@@ -306,9 +337,11 @@ function U.apply(info, got)
     for _, path in ipairs(info.current.files) do
         if not keep[path] and managed(path) and fs.exists("/" .. path) then fs.delete("/" .. path) end
     end
-    local f = fs.open(LOCAL, "w")
+    local f = fs.open(LOCAL .. TMP, "w")
     f.write(info.manifest)
     f.close()
+    if fs.exists(LOCAL) then fs.delete(LOCAL) end
+    fs.move(LOCAL .. TMP, LOCAL)
     return true
 end
 
