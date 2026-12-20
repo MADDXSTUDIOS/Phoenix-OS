@@ -177,8 +177,8 @@ function L.newPassword(account)
         local pw, ph = 37, 12
         local px, py = panel(W, H, pw, ph)
         backdrop(form, W, H, panelPaint(px, py, pw, ph, "Choose a new password"))
-        form:add(ui.label({ x = px + 2, y = py + 2, w = pw - 4, text = "That was a temporary password, " .. account.name .. ".", fg = colors.gray, bg = colors.white }))
-        form:add(ui.label({ x = px + 2, y = py + 3, w = pw - 4, text = "Leave it blank for no password.", fg = colors.gray, bg = colors.white }))
+        form:add(ui.label({ x = px + 2, y = py + 2, w = pw - 4, text = "That was a temporary password.", fg = colors.gray, bg = colors.white }))
+        form:add(ui.label({ x = px + 2, y = py + 3, w = pw - 4, text = "Choose your own (blank for none).", fg = colors.gray, bg = colors.white }))
         local pass = field(form, px, py + 5, "Password", 21, "\7")
         local again = field(form, px, py + 7, "Confirm", 21, "\7")
         local msg = form:add(ui.label({ x = px + 2, y = py + 8, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
@@ -211,9 +211,9 @@ function L.damaged()
             "The accounts file (/etc/users.db) is",
             "damaged, and so is its backup.",
             "",
-            "Restart and press F8 for recovery: from",
-            "there you can wipe the computer, or put",
-            "back a copy of users.db by hand.",
+            "Restart and press F8 for recovery.",
+            "From there you can wipe the computer,",
+            "or put back a copy of users.db.",
         }
         for i, l in ipairs(lines) do
             form:add(ui.label({ x = px + 2, y = py + 1 + i, w = pw - 4, text = l, fg = colors.gray, bg = colors.white }))
