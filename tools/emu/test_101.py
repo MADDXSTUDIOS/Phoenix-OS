@@ -159,6 +159,33 @@ def files_drag():
     check("moved to bbb" in text(e), "and the other window says so")
 
 
+def shell_extras():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101f-"), "c")
+    T.install(root)
+    e = S.boot_admin(root)
+    T.menu(e, "Shell")
+    e.run(0.5)
+    e.type("sett")
+    e.run(0.2)
+    check("settings" in text(e), "typing shows a suggestion (sett -> settings)")
+    e.key("tab", settle=0.2)
+    e.type("gu")
+    e.key("tab", settle=0.2)
+    e.key("enter", settle=0.4)
+    check("Guest account:" in text(e), "Tab completes commands and what goes after them (settings guest)")
+    open(os.path.join(root, "usr", "aaron", "many.lua"), "w").write("for i = 1, 40 do print('line number ' .. i) end\n")
+    e.type("many.lua"); e.key("enter", settle=0.5)
+    check("line number 6 " not in text(e) + " ", "old lines have scrolled off")
+    for _ in range(8):
+        e.queue("mouse_scroll", -1, 10, 8)
+    e.run(0.4)
+    check("line number 7 " in text(e) + " ", "the mouse wheel scrolls back to them")
+    check("lines up" in text(e), "with a note saying how far up")
+    e.type("x")
+    e.run(0.3)
+    check("lines up" not in text(e) and "line number 40" in text(e), "typing jumps back to the prompt")
+
+
 def main():
     root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101-"), "c")
     T.install(root)
@@ -167,6 +194,7 @@ def main():
     monitors_and_events()
     floppy_install()
     files_drag()
+    shell_extras()
     print(f"all {T.passed} 1.0.1 checks passed")
 
 

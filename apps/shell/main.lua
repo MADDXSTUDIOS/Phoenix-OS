@@ -4,6 +4,25 @@ local home = "usr/" .. user
 local history = {}
 local running = true
 
+-- Scrollback: lines that scroll off the top are kept (the last 300), and the mouse
+-- wheel or Page Up / Page Down looks back through them at the prompt.
+local parent = term.current()
+local saved = {}
+local MAX_SAVED = 300
+local sb = {}
+for k, f in pairs(parent) do sb[k] = f end
+sb.scroll = function(n)
+    if n > 0 and parent.getLine then
+        for i = 1, math.min(n, select(2, parent.getSize())) do
+            local t, f, b = parent.getLine(i)
+            if t then saved[#saved + 1] = { t, f, b } end
+        end
+        while #saved > MAX_SAVED do table.remove(saved, 1) end
+    end
+    return parent.scroll(n)
+end
+term.redirect(sb)
+
 term.setBackgroundColor(colors.black)
 term.clear()
 term.setCursorPos(1, 1)
@@ -446,11 +465,98 @@ local function prompt()
     write("> ")
 end
 
+-- Tab completes, and a grey suggestion shows as you type: Phoenix's own commands,
+-- what goes after them, then programs and files like CraftOS's shell.
+local SUB = {
+    settings = { "guest", "wallpaper", "label", "personalise", "users", "updates", "display", "devices", "storage", "sharing", "security", "about" },
+    users = { "list", "add", "remove", "reset" },
+    update = { "repair", "branch" },
+    seal = { "on", "off" },
+}
+local function complete(line)
+    if line == "" then return {} end -- no suggestion until something's typed
+    local first, rest = line:match("^(%S*)(.*)$")
+    local out = {}
+    if rest == "" then
+        for name in pairs(builtins) do
+            if name ~= "seal" and #name > #first and name:sub(1, #first) == first then out[#out + 1] = name:sub(#first + 1) .. " " end
+        end
+        table.sort(out)
+    else
+        local args = rest:match("^%s+(.*)$") or ""
+        local opts = SUB[first]
+        if first == "open" then
+            opts = {}
+            for _, app in ipairs(phoenix.apps()) do opts[#opts + 1] = app.id end
+        end
+        if opts and not args:find(" ") then
+            for _, o in ipairs(opts) do
+                if #o > #args and o:sub(1, #args) == args then out[#out + 1] = o:sub(#args + 1) end
+            end
+            table.sort(out)
+            return out
+        end
+    end
+    if shell.complete then
+        for _, c in ipairs(shell.complete(line) or {}) do out[#out + 1] = c end
+    end
+    return out
+end
+
+-- looking back through the scrollback: off = how many lines up from the bottom
+local function scrollView()
+    local off, screen, cx, cy, blink = 0, nil, nil, nil, nil
+    local function show()
+        local w, h = parent.getSize()
+        local all = {}
+        for _, l in ipairs(saved) do all[#all + 1] = l end
+        for _, l in ipairs(screen) do all[#all + 1] = l end
+        local first = #all - h - off + 1
+        for y = 1, h do
+            local l = all[first + y - 1]
+            parent.setCursorPos(1, y)
+            if l then parent.blit(l[1]:sub(1, w), l[2]:sub(1, w), l[3]:sub(1, w))
+            else parent.blit((" "):rep(w), ("0"):rep(w), ("f"):rep(w)) end
+        end
+        if off > 0 then
+            local tag = " \24 " .. off .. " lines up "
+            parent.setCursorPos(w - #tag + 1, 1)
+            parent.blit(tag, ("f"):rep(#tag), ("8"):rep(#tag))
+        end
+    end
+    local function back()
+        if off == 0 then return end
+        off = 0
+        show()
+        parent.setCursorPos(cx, cy)
+        parent.setCursorBlink(blink)
+    end
+    while true do
+        local ev, a = os.pullEvent()
+        local step = (ev == "mouse_scroll" and -a * 3) or (ev == "key" and a == keys.pageUp and 10) or (ev == "key" and a == keys.pageDown and -10) or 0
+        if step ~= 0 then
+            local _, h = parent.getSize()
+            if off == 0 then
+                screen = {}
+                for y = 1, h do local t, f, b = parent.getLine(y) screen[y] = { t, f, b } end
+                cx, cy = parent.getCursorPos()
+                blink = parent.getCursorBlink and parent.getCursorBlink() or true
+            end
+            off = math.max(0, math.min(off + step, #saved))
+            parent.setCursorBlink(off == 0 and blink)
+            if off == 0 then back() else show() end
+        elseif ev == "key" or ev == "char" or ev == "paste" or ev == "term_resize" then
+            back()
+        end
+    end
+end
+
 while running do
     term.setBackgroundColor(colors.black)
     refreshTools()
     prompt()
-    local line = read(nil, history)
+    local line
+    parallel.waitForAny(scrollView, function() line = read(nil, history, complete) end)
     if line and line:match("%S") then
         if history[#history] ~= line then history[#history + 1] = line end
         local words = {}
