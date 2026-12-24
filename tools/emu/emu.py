@@ -90,6 +90,8 @@ class Emu:
                     return None
                 rel = url[len(http_prefix or ""):].split("?")[0].lstrip("/")
                 path = os.path.join(http_dir, rel)
+                if os.path.isdir(path):  # like a web server: a folder means its index.html
+                    path = os.path.join(path, "index.html")
                 return path if os.path.isfile(path) else None
             cfg["http_map"] = http_map
         if custom_map:

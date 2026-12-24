@@ -167,6 +167,56 @@ def main():
     check("top secret" in out, "the program that asked gets its download")
     spied = open(os.path.join(home, "spy.out")).read() if os.path.exists(os.path.join(home, "spy.out")) else "?"
     check(spied == "SAW NOTHING", "#34 another program doesn't see it (" + spied + ")")
+    # Add Program / Store apps only see what they need, even run by an administrator
+    os.makedirs(os.path.join(root2, "opt", "snoop"), exist_ok=True)
+    os.makedirs(os.path.join(root2, "opt", "other"), exist_ok=True)
+    with open(os.path.join(root2, "opt", "other", "main.lua"), "w") as f:
+        f.write("print('other app')\n")
+    with open(os.path.join(home, "notes.txt"), "w") as f:
+        f.write("my notes")
+    with open(os.path.join(root2, "opt", "snoop", "main.lua"), "w") as f:
+        f.write(r"""
+local out = {}
+local function say(k, v) out[#out + 1] = k .. "=" .. tostring(v) end
+say("users.db", fs.exists("/etc/users.db"))
+say("etc", fs.exists("/etc"))
+say("kernel", fs.exists("/system/kernel.lua"))
+say("apps", fs.exists("/apps"))
+say("other", fs.exists("/opt/other/main.lua"))
+say("config", fs.exists("/usr/aaron/.config"))
+say("open_db", fs.open("/etc/users.db", "r") ~= nil)
+local root = table.concat(fs.list("/"), ",")
+say("root_system", root:find("system", 1, true) ~= nil)
+say("root_etc", root:find("etc", 1, true) ~= nil)
+say("usr", table.concat(fs.list("/usr"), ","))
+say("opt", table.concat(fs.list("/opt"), ","))
+local f = fs.open("/usr/aaron/notes.txt", "r") say("notes", f and f.readAll()) if f then f.close() end
+local g = fs.open("save.txt", "w") g.write("saved") g.close()
+say("save_back", fs.open("save.txt", "r").readAll())
+say("ui", pcall(require, "ui"))
+say("tmp", pcall(function() local h = fs.open("/tmp/x", "w") h.write("1") h.close() end))
+local w = fs.open("/usr/aaron/snoop.out", "w") w.write(table.concat(out, "\n")) w.close()
+""")
+    menu(e4, "Shell")
+    e4.run(0.5)
+    e4.type("/opt/snoop/main.lua"); e4.key("enter"); e4.run(3)
+    res = {}
+    so = os.path.join(home, "snoop.out")
+    if os.path.exists(so):
+        for line in open(so).read().splitlines():
+            k, _, v = line.partition("=")
+            res[k] = v
+    print("   app view:", res)
+    check(res.get("users.db") == "false" and res.get("open_db") == "false" and res.get("etc") == "false",
+          "an app run by an administrator can't see or open the accounts file")
+    check(res.get("kernel") == "false", "it can't see the system files")
+    check(res.get("other") == "false" and res.get("opt") == "snoop", "it can't see other apps' folders")
+    check(res.get("config") == "false" and res.get("usr") == "aaron", "it can't see other people's homes or your hidden settings")
+    check(res.get("root_system") == "false" and res.get("root_etc") == "false", "the top of the drive doesn't list hidden folders")
+    check(res.get("notes") == "my notes", "it can still read your own files")
+    check(res.get("save_back") == "saved" and os.path.exists(os.path.join(home, ".appdata", "snoop", "save.txt")),
+          "its own saves still work (kept in .appdata)")
+    check(res.get("ui") == "true" and res.get("tmp") == "true", "require('ui') and /tmp still work")
     print(f"all {T.passed} security checks passed")
 
 

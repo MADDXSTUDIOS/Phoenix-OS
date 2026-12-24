@@ -22,9 +22,57 @@ local LOG = "/etc/events.log"
 -- Path rules for this first version (rwx-style permissions come later):
 --   administrators: everything
 --   standard users: read /rom /apps /opt /lib; read and write their own /usr/<name>, /tmp and floppies
+-- The app (an /opt/<id> folder) process p is running, if it's running one.
+local function appOf(p)
+    if p.appHome then return p.appHome end
+    local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
+    local id = type(prog) == "string" and combine(prog, ""):match("^opt/([^/]+)/")
+    return id and ("/opt/" .. id) or nil
+end
+K.appOf = appOf
+
+-- Apps (anything installed in /opt: Ember Store apps and Add Program programs)
+-- only see what they need, even when an administrator runs them: their own
+-- folder, the person's own files, /tmp, floppies, CraftOS's /rom, and Phoenix's
+-- libraries and built-in apps (read only). Accounts (/etc), the system, other apps, other people's files and Phoenix's own hidden folders in
+-- your home (.config, .trash, the Store's cache, other apps' .appdata) stay out
+-- of sight. Apps' own hidden folders (like Sticky Notes' .notes) are fine.
+local PRIVATE = { [".config"] = true, [".trash"] = true, [".storecache"] = true, [".storecache-dev"] = true }
+local function appCan(p, home, path, write)
+    if path == "" then return not write end
+    local top, rest = path:match("^([^/]+)/?(.*)$")
+    if top == "tmp" or top:match("^disk%d*$") then return true end
+    -- /apps too: Open Shell here runs Phoenix's Shell inside an app's view
+    if top == "rom" or top == "lib" or top == "apps" then return not write end
+    if top == "opt" then
+        if rest == "" then return not write end
+        local id = home:match("([^/]+)$")
+        return rest == id or rest:sub(1, #id + 1) == id .. "/"
+    end
+    if top == "usr" then
+        if rest == "" then return not write end
+        local user, sub = rest:match("^([^/]+)/?(.*)$")
+        if user ~= p.user then return false end
+        local first = sub:match("^([^/]+)")
+        if first and PRIVATE[first:lower()] then return false end
+        if first and first:lower() == ".appdata" then
+            -- its own saves, which Phoenix keeps in .appdata/<id>
+            local id = home:match("([^/]+)$")
+            local rest2 = sub:sub(#".appdata/" + 1)
+            if sub == ".appdata" then return not write end
+            return rest2 == id or rest2:sub(1, #id + 1) == id .. "/"
+        end
+        return true
+    end
+    return false
+end
+
 local function can(p, path, write)
-    if not p or p.system or p.admin then return true end
+    if not p or p.system then return true end
     if type(path) ~= "string" then return true end -- let the real function raise the type error
+    local home = appOf(p)
+    if home then return appCan(p, home, combine(path, ""), write) end
+    if p.admin then return true end
     path = combine(path, "")
     if path == "" then return not write end
     local top, rest = path:match("^([^/]+)/?(.*)$")
@@ -151,12 +199,7 @@ local function patchFs()
     -- other apps' folders in /opt. Writing to "/startup.lua" this way only ever reaches
     -- the app's own copy, so it can't take over the computer either.
     local PASS = { rom = true, usr = true, tmp = true, opt = true }
-    local function homeOf(p)
-        if p.appHome then return p.appHome end
-        local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
-        local id = type(prog) == "string" and combine(prog, ""):match("^opt/([^/]+)/")
-        return id and ("/opt/" .. id) or nil
-    end
+    local homeOf = appOf
     -- For a process running an app: the path relative to the app's own top of the
     -- drive, its two layers, and the real path; nil when it isn't redirected.
     local function layers(path)
@@ -236,7 +279,7 @@ local function patchFs()
         local p = K.current
         if not can(p, path, false) then error(denied(path), 2) end
         local items = o.list(path)
-        if not p or p.system or p.admin then return items end
+        if not p or p.system or (p.admin and not appOf(p)) then return items end
         local out = {}
         for i = 1, #items do
             if can(p, combine(path, items[i]), false) then out[#out + 1] = items[i] end
@@ -280,7 +323,7 @@ local function patchFs()
         realfs.find = function(pattern)
             local p = K.current
             local found = o.find(pattern)
-            if not p or p.system or p.admin then return found end
+            if not p or p.system or (p.admin and not appOf(p)) then return found end
             local out = {}
             for i = 1, #found do
                 if can(p, found[i], false) then out[#out + 1] = found[i] end
