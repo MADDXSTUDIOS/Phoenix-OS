@@ -1476,7 +1476,20 @@ def main():
     check("APP LICENCE" in text(e) and "PHOENIX OS LICENCE" not in text(e), "a Store app gets the app licence, not the Phoenix OS one")
     shot(e, "28b_store_licence")
     p = e.find(" I agree ")
-    e.click(p[0] + 2, p[1], settle=1.5)
+    e.click(p[0] + 2, p[1], settle=0.8)
+    # 1.0.1: the install box (this computer or a floppy, desktop or not)
+    check("Install Phoenix Music" in text(e) and "This computer" in text(e) and "Add to desktop" in text(e),
+          "then the install box asks where it goes")
+    shot(e, "28c_store_install_box")
+    p = e.find(" Install ", )
+    rows = e.screen()
+    hit = None
+    for y in range(len(rows) - 1, -1, -1):  # the box's Install button is the lowest one
+        x = rows[y].find("  Install  ")
+        if x >= 0:
+            hit = (x + 4, y + 1)
+            break
+    e.click(hit[0], hit[1], settle=1.5)
     cfg = os.path.join(shop, "opt", "phoenix-music", "app.cfg")
     check(os.path.isfile(os.path.join(shop, "opt", "phoenix-music", "main.lua")) and "3.8.2" in open(cfg, encoding="latin-1").read(), "Install puts it in /opt with its version")
     check("Open" in text(e) and "Remove" in text(e), "the page now offers Open and Remove")
