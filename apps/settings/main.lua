@@ -24,6 +24,7 @@ if type(startWith) == "string" then
 end
 local NAV = 13
 local rebuild
+local pageFocus -- a page that wants the keyboard (Display's monitor list, once one's picked)
 
 local function human(n)
     if type(n) ~= "number" then return "?" end
@@ -410,7 +411,7 @@ local MODE_TEXT = {
     mirror = "Shows this screen. Tap it like a touchscreen.",
     extend = "A second desktop. Send windows there with the arrow on their title bar.",
 }
-local displaySel
+local displaySel, displayKeys
 build[6] = function(x, w, h)
     heading(x, "Display")
     local mons = phoenix.display.get()
@@ -435,7 +436,10 @@ build[6] = function(x, w, h)
     displaySel = math.min(displaySel or 1, #mons)
     local lh = math.min(#mons, 3)
     local list = form:add(ui.list({ x = x, y = 4, w = w - 11, h = lh, items = items, bg = colors.lightGray, sel = displaySel,
-        onSelect = function(_, i) displaySel = i; rebuild() end }))
+        onSelect = function(_, i) displaySel = i; displayKeys = true; rebuild() end }))
+    -- once a monitor's been picked, the list keeps the keyboard so the arrow keys
+    -- pick the next one (touchpads make the wheel a pain)
+    if displayKeys then pageFocus = list end
     -- which monitor is which: each one shows its name for a moment
     form:add(ui.button({ x = x + w - 10, y = 4, text = "Identify", onClick = function() phoenix.display.identify() end }))
     local m = mons[displaySel]
@@ -835,10 +839,11 @@ rebuild = function()
     for i, name in ipairs(pages) do items[i] = " " .. name end
     local nav = form:add(ui.list({ x = 1, y = 2, w = NAV, h = #pages, items = items, sel = page, bg = colors.lightGray,
         onSelect = function(_, i)
-            if i ~= page then page = i; rebuild() end
+            if i ~= page then page = i; displayKeys = nil; rebuild() end
         end }))
+    pageFocus = nil
     build[({ About = 1, Personalise = 2, Users = 3, Updates = 4, Devices = 5, Display = 6, Storage = 7, Security = 8, Sharing = 9 })[pages[page]]](NAV + 3, w - NAV - 4, h)
-    form:setFocus(nav)
+    form:setFocus(pageFocus or nav)
 end
 
 form.onResize = rebuild

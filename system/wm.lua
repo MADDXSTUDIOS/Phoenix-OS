@@ -451,10 +451,22 @@ function WM.dropTarget(win, x, y)
     local cx, cy = content(win)
     local ax, ay = cx + x - 1, cy + y - 1
     local target = windowAt(ax, ay, win.mon)
+    -- let go over the bare desktop (not the taskbar, not a monitor)
+    if not target and not win.mon and ax >= 1 and ax <= W and ay >= 1 and ay <= D then return "desktop" end
     if not target or target == win then return nil end
     local tx, ty, tw, th = content(target)
     if ax < tx or ay < ty or ax >= tx + tw or ay >= ty + th then return nil end
     return target, ax - tx + 1, ay - ty + 1
+end
+
+-- The window at a point on the main screen and where that is in its own area
+-- (for dropping desktop icons into a window), or nil.
+function WM.contentAt(x, y)
+    local win = windowAt(x, y)
+    if not win then return nil end
+    local tx, ty, tw, th = content(win)
+    if x < tx or y < ty or x >= tx + tw or y >= ty + th then return nil end
+    return win, x - tx + 1, y - ty + 1
 end
 
 -- What part of a window is at a screen position.

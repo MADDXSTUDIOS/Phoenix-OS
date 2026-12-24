@@ -1456,6 +1456,11 @@ function K.openFile(path, how, depth)
     if how == "view" then return K.launchApp("viewer", { path, n = 1 }) end
     local app = fileType(path)
     if app == "run" then
+        -- an installed app's own program (from its folder, or its folder on a
+        -- floppy): open it as that app, with its window, keys and arguments
+        local abs = combine(path, "")
+        local id = abs:match("^opt/([^/]+)/main%.lua$") or abs:match("^[^/]+/phoenix%-apps/([^/]+)/main%.lua$")
+        if id and K.apps[id] then return K.launchApp(id) end
         local name = path:match("([^/]+)$")
         return K.spawn({ path = path, name = name, args = { n = 0 }, hold = true, window = { title = name, w = 53, h = 21, exact = true } })
     end
@@ -1761,6 +1766,23 @@ function K.makeApi(p)
         dropFiles = function(paths, x, y)
             if not p.win or type(paths) ~= "table" or type(x) ~= "number" or type(y) ~= "number" then return false end
             local target, tx, ty = sys.wm.dropTarget(p.win, x, y)
+            -- onto the desktop: into the person's Desktop folder (copied from another drive)
+            if target == "desktop" then
+                local folder = "/usr/" .. p.user .. "/desktop"
+                if not orig.fs.isDir(folder) then return false end
+                local moved = 0
+                for _, from in ipairs(paths) do
+                    if type(from) == "string" and fs.exists(from) then
+                        local to = folder .. "/" .. fs.getName(from)
+                        if combine(fs.getDir(from), "") ~= combine(folder, "") and not fs.exists(to) then
+                            local ok = pcall(fs.getDrive(from) == fs.getDrive(folder) and fs.move or fs.copy, from, to)
+                            if ok then moved = moved + 1 end
+                        end
+                    end
+                end
+                if moved > 0 then sys.desktop.refresh() end
+                return moved > 0
+            end
             local q = target and target.proc
             if not q or q.app ~= "files" or q.user ~= p.user or q.status ~= "alive" then return false end
             local list = {}
@@ -1859,8 +1881,8 @@ function K.makeApi(p)
             K.log("INFO", p.user .. " set the " .. side .. " monitor to " .. mode)
             return true
         end,
-        -- every monitor shows its name for a few seconds
-        identify = function() sys.wm.identify(3) return true end,
+        -- every monitor shows its name for 10 seconds (time to go and look)
+        identify = function() sys.wm.identify(10) return true end,
         -- can standard users change what the monitors do? (administrators decide)
         forAll = function() return K.systemConfig().displayForAll == true end,
         setForAll = function(on)

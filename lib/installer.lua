@@ -492,9 +492,11 @@ function I.installApp(app, progress, opts)
         command = app.kind == "tool" and type(app.command) == "string" and app.command:match("^[%w_%-]+$") and app.command or nil,
         usage = app.kind == "tool" and type(app.usage) == "table" and app.usage or nil,
         summary = app.kind == "tool" and app.summary or nil,
-        desktop = opts.desktop == false and false or nil,
+        desktop = nil, -- set below: false when "Add to desktop" was unticked
         floppy = opts.floppy and { id = opts.floppy.id, label = opts.floppy.label } or nil,
     }
+    -- (written out, not "x and false or nil": that's always nil in Lua)
+    if opts.desktop == false then cfg.desktop = false end
     -- an update keeps the desktop choice made when it was installed
     if opts.desktop == nil then
         local of = fs.open("/opt/" .. app.id .. "/app.cfg", "r")

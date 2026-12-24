@@ -157,6 +157,25 @@ def files_drag():
     check(os.path.exists(os.path.join(home, "bbb", "moveme.txt")) and not os.path.exists(os.path.join(home, "aaa", "moveme.txt")),
           "dragging a file from one Files window to another moves it")
     check("moved to bbb" in text(e), "and the other window says so")
+    # Files -> the desktop, and back from the desktop into Files
+    f = e.find("moveme.txt")
+    e.queue("mouse_click", 1, f[0] + 2, f[1]); e.run(0.1)
+    for dy in range(1, 6):
+        e.queue("mouse_drag", 1, 8, f[1] + dy); e.run(0.05)
+    e.queue("mouse_drag", 1, 8, 33); e.run(0.05)
+    e.queue("mouse_up", 1, 8, 33); e.run(1)
+    check(os.path.exists(os.path.join(home, "desktop", "moveme.txt")), "dragging a file out of Files onto the desktop puts it there")
+    d = e.find("moveme")
+    check(d is not None, "and it shows on the desktop")
+    w = e.find("bbb - Files")
+    e.queue("mouse_click", 1, d[0] + 1, d[1] - 1); e.run(0.1)
+    for step in range(1, 8):
+        e.queue("mouse_drag", 1, d[0] + 1 + step * 4, d[1] - 1 - step); e.run(0.05)
+    tx, ty = w[0] + 30, w[1] + 8
+    e.queue("mouse_drag", 1, tx, ty); e.run(0.05)
+    e.queue("mouse_up", 1, tx, ty); e.run(1)
+    check(os.path.exists(os.path.join(home, "bbb", "moveme.txt")) and not os.path.exists(os.path.join(home, "desktop", "moveme.txt")),
+          "dragging a desktop icon into a Files window moves it there")
 
 
 def shell_extras():
@@ -186,6 +205,28 @@ def shell_extras():
     check("lines up" not in text(e) and "line number 40" in text(e), "typing jumps back to the prompt")
 
 
+def desktop_untick():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101g-"), "c")
+    T.install(root)
+    web = os.path.join(os.path.dirname(root), "web")
+    os.makedirs(web, exist_ok=True)
+    open(os.path.join(web, "p.lua"), "w").write("print('hi')\n")
+    e = S.boot_admin(root, http_dir=web, http_prefix="https://example.com/")
+    home = os.path.join(root, "usr", "aaron")
+    open(os.path.join(home, "inst.lua"), "w").write(
+        "local I = require('installer')\nlocal app = { id = 'deskless', name = 'Deskless', files = { ['main.lua'] = 'https://example.com/p.lua' } }\n"
+        "print('R', I.installApp(app, nil, { desktop = false }))\n")
+    open(os.path.join(home, "p.lua"), "w").write("print('hi')\n")
+    T.menu(e, "Shell")
+    e.run(0.5)
+    e.type("inst.lua"); e.key("enter"); e.run(2)
+    allow = e.find("Allow")
+    if allow:
+        e.click(allow[0] + 2, allow[1], settle=1)
+    cfg = open(os.path.join(root, "opt", "deskless", "app.cfg")).read() if os.path.exists(os.path.join(root, "opt", "deskless", "app.cfg")) else "missing"
+    check("desktop = false" in cfg, "unticking Add to desktop is saved (" + cfg[:40].replace("\n", " ") + ")")
+
+
 def main():
     root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101-"), "c")
     T.install(root)
@@ -195,6 +236,7 @@ def main():
     floppy_install()
     files_drag()
     shell_extras()
+    desktop_untick()
     print(f"all {T.passed} 1.0.1 checks passed")
 
 

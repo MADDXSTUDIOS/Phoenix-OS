@@ -1096,9 +1096,24 @@ function D.drag(x, y)
     end
 end
 
-function D.release()
+function D.release(x, y)
     local d = D.dragging
+    local entry = pressed and pressed.entry
     pressed, D.dragging = nil, nil
+    -- a file or folder from the desktop let go over a Files window: it goes in there
+    if d and entry and (entry.file or entry.shortcut) and x and y then
+        local win, lx, ly = sys.wm.contentAt(x, y)
+        local q = win and win.proc
+        local K = sys.kernel
+        if q and q.app == "files" and q.status == "alive" and K.session and q.user == K.session.name then
+            local data = textutils.serialize({ entry.file or entry.shortcut })
+            K.after(0, function() K.resume(q, "phoenix_drop", data, lx, ly) end)
+            sys.wm.focusWindow(win)
+            build()
+            sys.wm.dirty = true
+            return
+        end
+    end
     if not d or not d.col then return end
     local K = sys.kernel
     -- save where everything is now, so nothing else shuffles round it
