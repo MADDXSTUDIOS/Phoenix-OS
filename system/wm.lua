@@ -138,8 +138,13 @@ function WM.create(proc, o)
     local grow = (WM.big and not o.exact) and 1.3 or 1
     win.w = num((tonumber(o.w) or 40) * grow, 40, win.minW, W)
     win.h = num((tonumber(o.h) or 12) * grow, 12, win.minH, D)
-    -- too big for this screen: it gets all of it instead
-    if o.exact and ((tonumber(o.w) or 0) > W or (tonumber(o.h) or 0) > D) then o.maximised = true end
+    -- too big for this screen: it gets all of it instead. Where it fits, it stays
+    -- exactly that size: old programs work out their screen once at the start, so
+    -- making the window bigger only leaves the extra space blank (CCOthello)
+    if o.exact then
+        if (tonumber(o.w) or 0) > W or (tonumber(o.h) or 0) > D then o.maximised = true
+        else win.fixed = true end
+    end
     -- Open near the middle, stepping down and right for each window already open.
     local step = (#WM.stack % 4) * 2
     win.x = clamp(math.floor((W - win.w) / 2) + 1 + step - 2, 1, W - win.w + 1)
