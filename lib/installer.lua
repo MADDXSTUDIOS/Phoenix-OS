@@ -77,7 +77,7 @@ function I.install(source, name, opts)
     local f = fs.open(dir .. "/main.lua", "w")
     f.write(code)
     f.close()
-    local cfg = { name = name, source = url, installed = os.epoch("utc"), w = 46, h = 15 }
+    local cfg = { name = name, source = url, installed = os.epoch("utc"), w = 53, h = 21 }
     if opts.group then cfg.group = opts.group end
     -- its icon: one from the built-in set, or a letter tile from its name
     local icons = require("icons")
@@ -85,6 +85,7 @@ function I.install(source, name, opts)
     if not small then small, big = icons.letter(name) end
     cfg.icon, cfg.iconBig = small, big
     cfg.desktop = opts.desktop == true
+    if type(opts.args) == "string" and opts.args:match("%S") then cfg.args = opts.args:gsub("^%s+", ""):gsub("%s+$", "") end
     f = fs.open(dir .. "/app.cfg", "w")
     f.write(textutils.serialize(cfg))
     f.close()

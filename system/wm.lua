@@ -134,9 +134,12 @@ function WM.create(proc, o)
     if win.bare then win.fixed, win.noTaskbar, win.grip = true, true, o.resizable ~= false end
     nextId = nextId + 1
     -- On a big screen windows open a bit roomier than their standard size.
-    local grow = WM.big and 1.3 or 1
+    -- (Not "exact" ones: programs added from Pastebin want a plain computer's 51x19.)
+    local grow = (WM.big and not o.exact) and 1.3 or 1
     win.w = num((tonumber(o.w) or 40) * grow, 40, win.minW, W)
     win.h = num((tonumber(o.h) or 12) * grow, 12, win.minH, D)
+    -- too big for this screen: it gets all of it instead
+    if o.exact and ((tonumber(o.w) or 0) > W or (tonumber(o.h) or 0) > D) then o.maximised = true end
     -- Open near the middle, stepping down and right for each window already open.
     local step = (#WM.stack % 4) * 2
     win.x = clamp(math.floor((W - win.w) / 2) + 1 + step - 2, 1, W - win.w + 1)

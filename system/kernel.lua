@@ -815,8 +815,38 @@ local function finish(p, ok, err)
 end
 
 -- Give a process one event (or its start-up arguments) and let it run until it next waits.
+-- Programs from before CC:Tweaked 1.16 compare key numbers from the old (LWJGL)
+-- keyboard codes; Add Program spots them and Phoenix hands them those codes.
+local OLDKEYS = {
+    [256] = 1, [45] = 12, [61] = 13, [259] = 14, [258] = 15, [91] = 26, [93] = 27, [257] = 28,
+    [341] = 29, [59] = 39, [39] = 40, [96] = 41, [340] = 42, [92] = 43, [44] = 51, [46] = 52,
+    [47] = 53, [344] = 54, [342] = 56, [32] = 57, [280] = 58, [300] = 87, [301] = 88,
+    [345] = 157, [346] = 184, [268] = 199, [265] = 200, [266] = 201, [263] = 203, [262] = 205,
+    [269] = 207, [264] = 208, [267] = 209, [260] = 210, [261] = 211,
+}
+do
+    local row = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" }
+    local start = { 16, 30, 44 }
+    for r, letters in ipairs(row) do
+        for i = 1, #letters do OLDKEYS[letters:byte(i)] = start[r] + i - 1 end
+    end
+    for d = 1, 9 do OLDKEYS[48 + d] = d + 1 end
+    OLDKEYS[48] = 11
+    for f = 1, 10 do OLDKEYS[289 + f] = 58 + f end
+end
+K.OLDKEYS = OLDKEYS
+
 function K.resume(p, ...)
     if p.status ~= "alive" then return end
+    local ev = ...
+    if p.oldKeys and (ev == "key" or ev == "key_up") then
+        local _, code, held = ...
+        return K.resume2(p, ev, OLDKEYS[code] or code, held)
+    end
+    return K.resume2(p, ...)
+end
+
+function K.resume2(p, ...)
     local ev = ...
     if p.filter ~= nil and ev ~= p.filter and ev ~= "terminate" then return end
     local prevProc = K.current
@@ -853,7 +883,17 @@ local function programMain(p, path, hold)
         local fn, err = realG.loadfile(path, "t", e)
         if not fn then error(err, 0) end
         p.shellCtl.push(path)
-        fn(...)
+        -- error() with no message is how plenty of old programs quit (Stacker's
+        -- game over): like CraftOS's shell, that's just the program ending
+        local ok, err = pcall(fn, ...)
+        if not ok and err ~= nil and err ~= "" then error(err, 0) end
+        -- an installer that just downloaded the real program: Phoenix's offer to use
+        -- it comes next, so no "press any key" first
+        if hold and p.appSnap then
+            for name in pairs(K.appDataLua(p.user, p.appSnap.id)) do
+                if not p.appSnap.files[name] and name ~= "main.lua" then hold = false break end
+            end
+        end
         if hold then
             print()
             term.setTextColour(colors.lightGray)
@@ -873,6 +913,7 @@ function K.spawn(o)
     local p = {
         pid = nextPid, name = type(o.name) == "string" and o.name or "process", app = o.app, path = o.path,
         status = "alive", cpu = 0, timers = {}, alarms = {}, started = epoch("utc"),
+        oldKeys = o.oldKeys == true,
     }
     if trusted then
         p.user = o.user or (s and s.name) or "system"
@@ -1244,10 +1285,39 @@ function K.launchApp(id, args)
     end
     -- an Ember Store app starts in its own folder, as it would on a plain computer
     local dir = app.dir:sub(1, 5) == "/opt/" and combine(app.dir, "") or nil
+    -- Programs added from Pastebin or a link were written for a plain 51x19 computer
+    -- and often draw on every row of it, so they get exactly that much room (or as
+    -- much of the screen as there is, on a standard computer).
+    local w, h, exact = app.w, app.h, nil
+    local hold, oldKeys
+    if app.source and dir then
+        -- an old program: compares keys with old key numbers and never uses keys.*
+        -- (app.cfg can say oldKeys = true or false to overrule the guess)
+        if app.oldKeys == nil then
+            local f = orig.fs.open(app.dir .. "/main.lua", "r")
+            local code = f and f.readAll() or ""
+            if f then f.close() end
+            local old = false
+            if not code:find("keys%.") and not code:find("keys%[") then
+                for _, n in ipairs({ "200", "208", "203", "205", "28", "57", "14" }) do
+                    if code:find("==%s*" .. n .. "%f[^%d]") then old = true break end
+                end
+            end
+            app.oldKeys = old
+        end
+        w, h, exact, hold, oldKeys = 53, 21, true, true, app.oldKeys == true
+    end
+    -- arguments set in Add Program, for command-line programs
+    if app.source and dir and type(app.args) == "string" and app.args:match("%S") and (not args or (args.n or #args) == 0) then
+        local list = {}
+        for a in app.args:gmatch("%S+") do list[#list + 1] = a end
+        list.n = #list
+        args = list
+    end
     return K.spawn({
-        path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir,
-        window = { title = app.name, w = app.w, h = app.h, minW = app.minW, minH = app.minH, maximised = app.maximised,
-            resizable = app.resizable, style = app.style, game = app.group == "Games" },
+        path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir, hold = hold, oldKeys = oldKeys,
+        window = { title = app.name, w = w, h = h, minW = app.minW, minH = app.minH, maximised = app.maximised,
+            resizable = app.resizable, style = app.style, game = app.group == "Games", exact = exact },
     })
 end
 
@@ -1340,7 +1410,7 @@ function K.openFile(path, how, depth)
     local app = fileType(path)
     if app == "run" then
         local name = path:match("([^/]+)$")
-        return K.spawn({ path = path, name = name, args = { n = 0 }, hold = true, window = { title = name, w = 46, h = 15 } })
+        return K.spawn({ path = path, name = name, args = { n = 0 }, hold = true, window = { title = name, w = 53, h = 21, exact = true } })
     end
     return K.launchApp(app, { path, n = 1 })
 end
@@ -1919,7 +1989,7 @@ function K.makeApi(p)
     function A.run(path, ...)
         if type(path) ~= "string" then return nil, "No program given" end
         local name = combine(path, ""):match("([^/]+)$") or path
-        return K.spawn({ path = path, name = name, args = tpack(...), hold = true, window = { title = name, w = 46, h = 15 } })
+        return K.spawn({ path = path, name = name, args = tpack(...), hold = true, window = { title = name, w = 53, h = 21, exact = true } })
     end
 
     -- Phoenix's own apps (Settings, Shell...) shut down when asked; anything else has

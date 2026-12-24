@@ -217,7 +217,14 @@ local function build()
             if type(part) == "table" then putIcon(y + i - 1, ix, part) end
         end
         highlight = nil
-        local name = entry.name:sub(1, lw)
+        -- too long for the tile: cut short with ".." so it's clear there's more
+        local name = entry.name
+        if #name > lw then
+            -- whole words if they fit ("Recycle Bin" -> "Recycle"), else ".."
+            local cut = name:sub(1, lw + 1):match("^(.*%S)%s")
+            if cut and #cut <= lw and #cut >= math.ceil(lw / 2) then name = cut
+            else name = name:sub(1, math.max(1, lw - 2)) .. ".." end
+        end
         local pad = math.floor((lw - #name) / 2)
         local text = (" "):rep(pad) .. name .. (" "):rep(lw - #name - pad)
         if selected then

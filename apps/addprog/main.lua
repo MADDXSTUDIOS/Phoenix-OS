@@ -5,7 +5,7 @@ local installer = require("installer")
 local icons = require("icons")
 local t = term.current()
 local form = ui.form(t)
-local source, name, desktop, list, status
+local source, name, desktop, list, status, argsBox
 local installed = {}
 local iconChoice = 1 -- 1 = letter tile, then the built-in set
 local isGame = false -- Program or Game: which part of the Start menu it goes in
@@ -28,17 +28,17 @@ local function add()
     form:draw()
     local iconId = iconChoice > 1 and icons.set[iconChoice - 1].id or nil
     local group = isGame and "Games" or nil
-    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group })
+    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value })
     if not id and why == "exists" then
         if ui.message(t, "Add Program", err .. ". Replace it?", { "Replace", "Cancel" }) ~= 1 then
             say("Nothing changed.")
             return
         end
-        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, replace = true })
+        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value, replace = true })
     end
     if id then
         say("Installed. It's in Start > " .. (isGame and "Games" or "Programs") .. ".", colors.green)
-        source.value, name.value = "", ""
+        source.value, name.value, argsBox.value = "", "", ""
         refresh()
     else
         say(err, colors.red)
@@ -60,6 +60,7 @@ function layout()
     local w, h = t.getSize()
     -- what's been typed so far survives the window being resized
     local keepSource, keepName = source and source.value or "", name and name.value or ""
+    local keepArgs = argsBox and argsBox.value or ""
     form:clear()
     form:add(ui.label({ x = 2, y = 1, text = "Pastebin code, link or a file" }))
     source = form:add(ui.input({ x = 2, y = 2, w = w - 12, placeholder = "e.g. n6T2tgzu" }))
@@ -110,6 +111,9 @@ function layout()
         layout()
         source:set(keep[1]) name:set(keep[2])
     end }))
+    -- for command-line programs: what to type after its name
+    form:add(ui.label({ x = 2, y = 11, text = "Arguments" }))
+    argsBox = form:add(ui.input({ x = 12, y = 11, w = w - 13, placeholder = "optional, e.g. get abc123", onEnter = add }))
     form:add(ui.label({ x = 2, y = 12, text = "Installed programs" }))
     list = form:add(ui.list({ x = 2, y = 13, w = w - 13, h = math.max(1, h - 14), onOpen = function()
         local app = installed[list.sel]
@@ -120,6 +124,7 @@ function layout()
     if not phoenix.isAdmin() then say("Adding or removing needs an administrator's password.") end
     if keepSource ~= "" then source:set(keepSource) end
     if keepName ~= "" then name:set(keepName) end
+    if keepArgs ~= "" then argsBox:set(keepArgs) end
     form:setFocus(source)
     refresh()
 end
