@@ -199,6 +199,8 @@ local FONT = {
     O = { "0110", "1001", "1001", "1001", "0110" }, E = { "1111", "1000", "1110", "1000", "1111" },
     N = { "1001", "1101", "1011", "1001", "1001" }, I = { "1110", "0100", "0100", "0100", "1110" },
     X = { "1001", "1001", "0110", "1001", "1001" }, S = { "0111", "1000", "0110", "0001", "1110" },
+    M = { "1001", "1111", "1001", "1001", "1001" }, A = { "0110", "1001", "1111", "1001", "1001" },
+    R = { "1110", "1001", "1110", "1010", "1001" },
     [" "] = { "0000", "0000", "0000", "0000", "0000" },
 }
 local NAME = "PHOENIX OS"
@@ -297,9 +299,153 @@ pictures.signin = function(x, y, w, h)
     return swoosh
 end
 
+-- Phoenix Manor: corporate variant of the Phoenix OS wallpaper. Same layout,
+-- dark red palette: black background, red tile with a white capital P,
+-- PHOENIX in white, MANOR in red, red/orange swooshes.
+local MANOR_EMBLEM = {
+    "..eeeeeeeeeeee..",
+    ".eeeeeeeeeeeeee.",
+    "eeeeeeeeeeeeeeee",
+    "eeee0000000eeeee",
+    "eeee00000000eeee",
+    "eeee00eeee00eeee",
+    "eeee00eeee00eeee",
+    "eeee00000000eeee",
+    "eeee0000000eeeee",
+    "eeee00eeeeeeeeee",
+    "eeee00eeeeeeeeee",
+    "eeee00eeeeeeeeee",
+    "eeee00eeeeeeeeee",
+    "eeeeeeeeeeeeeeee",
+    ".eeeeeeeeeeeeee.",
+    "..eeeeeeeeeeee..",
+}
+-- small screens' sign-in gets a mini tile so the logo fits at the bottom
+local MANOR_MINI = { ".eeeeeeee.", "ee00000eee", "ee00ee00ee", "ee00000eee", "ee00eeeeee", ".eeeeeeee." }
+-- M needs five columns: in four it reads as an H
+local MANOR_GLYPH = { M = { "10001", "11011", "10101", "10001", "10001" } }
+local function glyphOf(ch) return MANOR_GLYPH[ch] or FONT[ch] end
+
+-- width of a word in pixels at text size ts (one blank column between letters)
+local function wordW(word, ts)
+    local n = 0
+    for i = 1, #word do n = n + #glyphOf(word:sub(i, i))[1] + 1 end
+    return (n - 1) * ts
+end
+
+-- the colour of the word at (tx, ty) at this pixel, if any
+local function manorWord(x, y, tx, ty, ts, word, colour)
+    if y < ty or y >= ty + 5 * ts or x < tx then return end
+    local col, gy = floor((x - tx) / ts), floor((y - ty) / ts)
+    for i = 1, #word do
+        local g = glyphOf(word:sub(i, i))
+        local gw = #g[1]
+        if col < gw then
+            if g[gy + 1]:sub(col + 1, col + 1) == "1" then return colour end
+            return
+        end
+        col = col - gw - 1
+        if col < 0 then return end
+    end
+end
+
+-- "PHOENIX MANOR" on one line from (tx, ty): PHOENIX white, MANOR red
+local function manorName(x, y, tx, ty, ts)
+    return manorWord(x, y, tx, ty, ts, "PHOENIX", "0")
+        or manorWord(x, y, tx + wordW("PHOENIX ", ts) + ts, ty, ts, "MANOR", "e")
+end
+local function nameW(ts) return wordW("PHOENIX ", ts) + ts + wordW("MANOR", ts) end
+
+pictures.manor = function(x, y, w, h)
+    local es = max(1, floor(min(w * 0.22, h * 0.34) / 16))
+    local ts = es
+    local ew, textW, textH = 16 * es, nameW(ts), 5 * ts
+    local gap = 5 * es
+    local reserve = w < 150 and 44 or floor(w * 0.12)
+    local room = w - reserve
+    local stacked = ew + gap + textW > room * 0.92
+    -- "PHOENIX MANOR" is wider than the space beside the desktop icons on a
+    -- standard screen, so there the name goes on two lines
+    local twoLines = stacked and textW > room * 0.92
+    local nameH = twoLines and (textH * 2 + 2 * ts) or textH
+    local left, top, tx, ty
+    if stacked then
+        left = reserve + floor((room - ew) / 2)
+        top = floor(h * 0.40 - (ew + 3 * ts + nameH) / 2)
+        tx, ty = reserve + floor((room - textW) / 2), top + ew + 3 * ts
+    else
+        left = reserve + floor((room - (ew + gap + textW)) / 2)
+        top = floor(h * 0.42 - ew / 2)
+        tx, ty = left + ew + gap, top + floor((ew - textH) / 2)
+    end
+    local ex, ey = floor((x - left) / es), floor((y - top) / es)
+    if ex >= 0 and ex < 16 and ey >= 0 and ey < 16 then
+        local c = MANOR_EMBLEM[ey + 1]:sub(ex + 1, ex + 1)
+        if c ~= "." then return c end
+    end
+    local tc
+    if twoLines then
+        local w1, w2 = wordW("PHOENIX", ts), wordW("MANOR", ts)
+        tc = manorWord(x, y, reserve + floor((room - w1) / 2), ty, ts, "PHOENIX", "0")
+            or manorWord(x, y, reserve + floor((room - w2) / 2), ty + textH + 2 * ts, ts, "MANOR", "e")
+    else
+        tc = manorName(x, y, tx, ty, ts)
+    end
+    if tc then return tc end
+    local u = x / w
+    local c1 = h * (0.80 - 0.10 * sin(u * 2.6 + 0.4))
+    local c2 = h * (0.86 - 0.08 * sin(u * 2.2 + 0.9))
+    if abs(y - c1) < 0.8 then return "e" end
+    if abs(y - c2) < 0.8 then return "1" end
+    return "f"
+end
+
+-- Phoenix Manor sign-in: same idea as pictures.signin, dark red palette,
+-- logo at the bottom under the swooshes, middle clear for the sign-in box.
+pictures.manor_signin = function(x, y, w, h)
+    local mini = h < 90
+    local emblem = mini and MANOR_MINI or MANOR_EMBLEM
+    local ew, eh = #emblem[1], #emblem
+    local textW, textH = nameW(1), 5
+    local gap = mini and 3 or 4
+    -- line up with the character cells (2 pixels wide, 3 tall) so the small
+    -- lettering isn't smeared across two characters
+    local left = floor((w - (ew + gap + textW)) / 4) * 2
+    local top = floor((h - eh - (mini and 5 or 8)) / 3) * 3
+    local tx, ty = left + ew + gap, top + floor((eh - textH) / 2)
+    tx = tx + tx % 2
+    local function logo(px, py)
+        local ex, ey = px - left, py - top
+        if ex >= 0 and ex < ew and ey >= 0 and ey < eh then
+            local c = emblem[ey + 1]:sub(ex + 1, ex + 1)
+            if c ~= "." then return c end
+        end
+        return manorName(px, py, tx, ty, 1)
+    end
+    local c = logo(x, y)
+    if c then return c end
+    local u = x / w
+    -- on small screens the swooshes sit a little higher so they don't crowd the name
+    local lift = mini and 0.06 or 0
+    local c1 = top - h * (0.10 + lift - 0.05 * sin(u * 2.6 + 0.4))
+    local c2 = top - h * (0.05 + lift - 0.04 * sin(u * 2.2 + 0.9))
+    local swoosh = (abs(y - c1) < 0.8 and "e") or (abs(y - c2) < 0.8 and "1") or nil
+    if not swoosh then return "f" end
+    -- where a swoosh runs through a character holding part of the logo, the
+    -- swoosh steps behind rather than knock a letter out
+    local cx, cy = x - x % 2, y - y % 3
+    for py = cy, cy + 2 do
+        for px = cx, cx + 1 do
+            if logo(px, py) then return "f" end
+        end
+    end
+    return swoosh
+end
+
 WP.list = {
     { id = "solid", name = "Solid colour" },
     { id = "logo", name = "Phoenix OS" },
+    { id = "manor", name = "Phoenix Manor" },
     { id = "sunset", name = "Sunset" },
     { id = "night", name = "Night City" },
     { id = "hills", name = "Hills" },
