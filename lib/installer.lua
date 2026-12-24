@@ -107,7 +107,7 @@ function I.ask(t, name, opts)
     local ui = require("ui")
     local disks = I.floppies()
     local lines = { "Put it on:", "", "", "", "" }
-    local form, x, y, w, h = ui.box(t, "Install " .. name, lines, 1, 36)
+    local form, x, y, w, h = ui.box(t, "Install " .. name, lines, 1, 42)
     local onFloppy = false
     local choice = { desktop = opts.desktop == true }
     local here, there, note
@@ -118,7 +118,7 @@ function I.ask(t, name, opts)
     here = form:add(ui.button({ x = x + 2, y = y + 3, text = "This computer", onClick = function() onFloppy = false mark() end }))
     if #disks > 0 then
         local d = disks[1]
-        local label = "Floppy: " .. (d.label or ("disk " .. tostring(d.id)))
+        local label = "Floppy " .. (d.label or tostring(d.id))
         there = form:add(ui.button({ x = x + 18, y = y + 3, text = ui.fit(label, w - 21), onClick = function() onFloppy = true mark() end }))
         note = form:add(ui.label({ x = x + 2, y = y + 4, w = w - 4, text = math.floor(d.free / 1024) .. " KB free on the floppy",
             fg = colors.gray, bg = colors.white }))
