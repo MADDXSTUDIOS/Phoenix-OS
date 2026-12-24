@@ -379,7 +379,7 @@ function WM.flush()
     -- a second monitor extended on the same side shows what the first one does
     for _, m in pairs(WM.mons) do
         local src = m.copyOf and WM.mons[m.copyOf]
-        if src then pcall(WM.copyMonitor, m, src) end
+        if src and not WM.identifying then pcall(WM.copyMonitor, m, src) end
     end
     -- Show the text cursor of whatever has keyboard focus.
     local buf, ox, oy, cw, ch
@@ -1036,7 +1036,46 @@ function WM.copyMonitor(m, src)
     end
 end
 
+-- Identify (Settings > Display): every monitor shows its name for a few seconds,
+-- big and blue, so you can tell which is which.
+function WM.identify(seconds)
+    local K = sys.kernel
+    WM.identifying = os.clock() + (seconds or 3)
+    for _, side in ipairs(peripheral.getNames()) do
+        if peripheral.getType(side) == "monitor" then
+            pcall(function()
+                local t = peripheral.wrap(side)
+                local w, h = t.getSize()
+                local name = K.deviceName(side) or side
+                t.setBackgroundColour(colors.blue)
+                t.clear()
+                t.setTextColour(colors.white)
+                local lines = { name }
+                if name ~= side then lines[2] = "(" .. side .. ")" end
+                local y = math.floor((h - #lines) / 2) + 1
+                for i, l in ipairs(lines) do
+                    l = l:sub(1, w)
+                    t.setCursorPos(math.floor((w - #l) / 2) + 1, y + i - 1)
+                    t.write(l)
+                end
+            end)
+        end
+    end
+    sys.kernel.after(seconds or 3, function()
+        WM.identifying = nil
+        for side, m in pairs(WM.mons) do m.prev = {} end
+        -- monitors Phoenix isn't using go back to blank
+        for _, side in ipairs(peripheral.getNames()) do
+            if peripheral.getType(side) == "monitor" and not WM.mons[side] then
+                pcall(function() local t = peripheral.wrap(side) t.setBackgroundColour(colors.black) t.clear() end)
+            end
+        end
+        WM.dirty = true
+    end)
+end
+
 function WM.drawMonitor(m, rows, overlay)
+    if WM.identifying then return end
     local t, prevM = m.t, m.prev
     local function put(y, rt, rf, rb)
         local p = prevM[y]

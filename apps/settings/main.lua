@@ -434,8 +434,10 @@ build[6] = function(x, w, h)
     end
     displaySel = math.min(displaySel or 1, #mons)
     local lh = math.min(#mons, 3)
-    local list = form:add(ui.list({ x = x, y = 4, w = w, h = lh, items = items, bg = colors.lightGray, sel = displaySel,
+    local list = form:add(ui.list({ x = x, y = 4, w = w - 11, h = lh, items = items, bg = colors.lightGray, sel = displaySel,
         onSelect = function(_, i) displaySel = i; rebuild() end }))
+    -- which monitor is which: each one shows its name for a moment
+    form:add(ui.button({ x = x + w - 10, y = 4, text = "Identify", onClick = function() phoenix.display.identify() end }))
     local m = mons[displaySel]
     local y = 4 + lh + 1
     if not m.colour then
@@ -454,9 +456,15 @@ build[6] = function(x, w, h)
             end
         end
     end
-    if not admin then
+    if not admin and not phoenix.display.forAll() then
         unlockButton(x, h - 1)
         return
+    end
+    if admin then
+        -- under the description (and the mirror tip), above the buttons
+        local cy = math.min(y + (m.mode == "mirror" and 4 or 3), h - (m.mode == "extend" and 5 or 3))
+        form:add(ui.checkbox({ x = x, y = cy, text = "Everyone can change these", value = phoenix.display.forAll(),
+            onChange = function(_, v) phoenix.display.setForAll(v) end }))
     end
     local function set(c)
         local ok, err = phoenix.display.set(m.side, c)

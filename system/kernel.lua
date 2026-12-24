@@ -1722,7 +1722,10 @@ end
 local DEVNAMES = "/etc/devices.cfg" -- device names (see K.deviceNames)
 
 function K.makeApi(p)
-    local A = { version = sys.version, edition = sys.edition, dev = sys.dev == true }
+    -- apiVersion goes up whenever programs get something new to use, so an app can
+    -- check before using it: 1 = Phoenix OS 1.0.0, 2 = 1.0.1 (display.identify,
+    -- display.forAll, system.updateFiles, apiVersion itself)
+    local A = { version = sys.version, edition = sys.edition, dev = sys.dev == true, apiVersion = 2 }
     local function isAdmin() return p.admin or p.system end
 
     function A.user() return p.user, p.admin end
@@ -1814,12 +1817,29 @@ function K.makeApi(p)
             return out
         end,
         set = function(side, c)
-            if not isAdmin() then return false, "Administrator rights needed" end
+            -- an administrator can let everyone set up the monitors
+            if not isAdmin() and K.systemConfig().displayForAll ~= true then return false, "Administrator rights needed" end
             if type(side) ~= "string" or type(c) ~= "table" then return false, "Bad settings" end
             local mode = c.mode
             if mode ~= "off" and mode ~= "mirror" and mode ~= "extend" then return false, "Bad mode" end
             K.setDisplay(side, { mode = mode, pos = c.pos == "left" and "left" or "right" })
             K.log("INFO", p.user .. " set the " .. side .. " monitor to " .. mode)
+            return true
+        end,
+        -- every monitor shows its name for a few seconds
+        identify = function() sys.wm.identify(3) return true end,
+        -- can standard users change what the monitors do? (administrators decide)
+        forAll = function() return K.systemConfig().displayForAll == true end,
+        setForAll = function(on)
+            if not isAdmin() then return false, "Administrator rights needed" end
+            local cfg = K.systemConfig()
+            cfg.displayForAll = on and true or nil
+            privileged(function()
+                local f = orig.fs.open("/etc/system.cfg", "w")
+                f.write(textutils.serialize(cfg))
+                f.close()
+            end)
+            K.log("INFO", p.user .. (on and " let everyone change the monitors" or " made the monitors administrators-only"))
             return true
         end,
     }

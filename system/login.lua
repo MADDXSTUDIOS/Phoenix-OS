@@ -147,6 +147,8 @@ function L.setup()
         local pass = field(form, px, py + 6, "Password", 21, "\7")
         local again = field(form, px, py + 8, "Confirm", 21, "\7")
         local msg = form:add(ui.label({ x = px + 2, y = py + 9, w = pw - 4, text = "", fg = colors.red, bg = colors.white }))
+        -- easier to see and tap: the big taskbar and icons (Settings > Personalise > Big screen)
+        local bigger = form:add(ui.checkbox({ x = px + 2, y = py + 10, text = "Bigger taskbar and icons", bg = colors.white }))
         local function create()
             local name = trim(user.value):lower()
             local ok, err = sys.users.validName(name)
@@ -161,6 +163,7 @@ function L.setup()
             if not ok then msg.text = err return end
             sys.kernel.log("INFO", "Setup finished: administrator " .. name .. " created")
             sys.kernel.startSession(sys.users.get(name))
+            if bigger.value then sys.kernel.setSetting("display.big", "on") end
         end
         user.onEnter = function() form:setFocus(pass) end
         pass.onEnter = function() form:setFocus(again) end

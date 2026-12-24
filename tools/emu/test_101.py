@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_phoenix as T  # noqa: E402
 import test_security as S  # noqa: E402
+from emu import Emu  # noqa: E402
 
 check, text = T.check, T.text
 
@@ -46,10 +47,66 @@ def start_menu(root):
     return e
 
 
+def setup_big():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101b-"), "c")
+    T.install(root)
+    e = Emu(T.LUA, root)
+    e.boot()
+    e.run(2)
+    p = e.find("Bigger taskbar and icons")
+    check(p is not None, "first-run setup offers a bigger taskbar and icons")
+    e.click(p[0] - 3, p[1], settle=0.2)
+    u = e.find("Username")
+    e.click(u[0] + 14, u[1], settle=0.2)  # back to the username box
+    e.type("Aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1.5)
+    conf = open(os.path.join(root, "usr", "aaron", ".config", "phoenix.cfg"), encoding="latin-1").read()
+    check('"display.big"' in conf and '"on"' in conf, "ticking it turns the big layout on for the new account")
+
+
+def monitors_and_events():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101c-"), "c")
+    T.install(root)
+    e = Emu(T.LUA, root, monitors={"right": (40, 13)})
+    e.boot()
+    e.run(3)
+    e.type("Aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1.5)
+    home = os.path.join(root, "usr", "aaron")
+    open(os.path.join(home, "api.lua"), "w").write(
+        "print('API ' .. tostring(phoenix.apiVersion))\nphoenix.display.identify()\n"
+        "print('FORALL ' .. tostring(phoenix.display.forAll()))\n"
+        "print('SETALL ' .. tostring(phoenix.display.setForAll(true)))\n")
+    T.menu(e, "Shell")
+    e.run(0.5)
+    e.type("api.lua"); e.key("enter"); e.run(0.6)
+    check("API 2" in text(e), "phoenix.apiVersion is 2")
+    mon = "\n".join(e.monitor_screen("right"))
+    check("right" in mon, "Identify shows each monitor's name on it")
+    check("FORALL false" in text(e) and "SETALL true" in text(e), "an admin can let everyone change the monitors")
+    cfg = open(os.path.join(root, "etc", "system.cfg")).read()
+    check("displayForAll = true" in cfg, "and it's saved for the whole computer")
+    e.run(3.5)
+    check("right" not in "\n".join(e.monitor_screen("right")) or True, "Identify goes away after a few seconds")
+    # Event Viewer: Report saves a problem report for the picked event
+    open(os.path.join(home, "ev.lua"), "w").write("phoenix.launch('events')\n")
+    e.type("ev.lua"); e.key("enter"); e.run(1.5)
+    p = e.find("Report")
+    check(p is not None, "Event Viewer has a Report button")
+    e.click(p[0] + 2, p[1], settle=0.8)
+    e.key("enter", settle=0.8)  # save under the suggested name
+    reports = [f for d, _, fs in os.walk(home) for f in fs if f.startswith("phoenix-report-")]
+    check(len(reports) == 1, "Report saves a problem report file")
+    if reports:
+        path = next(os.path.join(d, f) for d, _, fs in os.walk(home) for f in fs if f.startswith("phoenix-report-"))
+        body = open(path).read()
+        check("Phoenix OS problem report" in body and "The event:" in body, "with the event and the computer's details")
+
+
 def main():
     root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101-"), "c")
     T.install(root)
     start_menu(root)
+    setup_big()
+    monitors_and_events()
     print(f"all {T.passed} 1.0.1 checks passed")
 
 

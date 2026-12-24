@@ -55,7 +55,7 @@ local function layout()
     end
     button("All", function() onlyWarnings = false layout() load() end, not onlyWarnings)
     button("Warnings", function() onlyWarnings = true layout() load() end, onlyWarnings)
-    button("Refresh", function() load() end)
+    button("Reload", function() load() end)
     button("Save", function()
         -- the whole log as it stands, as a text file, wherever you pick
         local text = phoenix.events()
@@ -68,6 +68,38 @@ local function layout()
         f.write(text)
         f.close()
         status.text = "Saved to " .. path
+    end)
+    button("Report", function()
+        -- a problem report for the selected event: what happened, the events just
+        -- before it, and this computer's Phoenix details, ready to send to Phoenix Software
+        local i = (list.sel and list.sel > 0) and list.sel or 1 -- nothing picked: the newest
+        local e = entries[i]
+        if not e then status.text = "Pick an event first" return end
+        local info = phoenix.system.info()
+        local lines = {
+            "Phoenix OS problem report",
+            ("Phoenix OS %s %s (build %s)%s"):format(phoenix.edition or "", info.version or phoenix.version or "?",
+                tostring(info.build or "?"), phoenix.dev and " dev" or ""),
+            ("%s, screen %dx%d, %d KB free"):format(tostring(info.host), info.width or 0, info.height or 0,
+                math.floor((info.free or 0) / 1024)),
+            "",
+            "The event:",
+            e.date .. " " .. e.time .. " [" .. e.level .. "] " .. e.msg,
+            "",
+            "Just before it:",
+        }
+        for j = math.min(#entries, i + 15), i + 1, -1 do
+            local b = entries[j]
+            lines[#lines + 1] = b.date .. " " .. b.time .. " [" .. b.level .. "] " .. b.msg
+        end
+        local path = ui.fileDialog(t, { mode = "save", title = "Save problem report", remember = "events",
+            name = "phoenix-report-" .. os.date("%Y-%m-%d") .. ".txt" })
+        if not path then return end
+        local f, err = fs.open(path, "w")
+        if not f then ui.message(t, "Event Viewer", err or ("Couldn't save " .. path)) return end
+        f.write(table.concat(lines, "\n") .. "\n")
+        f.close()
+        status.text = "Report saved to " .. path
     end)
     button("Clear", function()
         if ui.message(t, "Event Viewer", "Delete every event in the log?", { "Clear", "Cancel" }) == 1 then
