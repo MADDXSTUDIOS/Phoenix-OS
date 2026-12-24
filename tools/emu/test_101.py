@@ -131,6 +131,34 @@ def floppy_install():
     check("drive to open it" in text(e) and "Games" in text(e), "with the floppy out, Phoenix says to put it in")
 
 
+def files_drag():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101e-"), "c")
+    T.install(root)
+    home = os.path.join(root, "usr", "aaron")
+    e = S.boot_admin(root, w=102, h=38)
+    os.makedirs(os.path.join(home, "aaa"))
+    os.makedirs(os.path.join(home, "bbb"))
+    open(os.path.join(home, "aaa", "moveme.txt"), "w").write("hi")
+    open(os.path.join(home, "go.lua"), "w").write(
+        "phoenix.launch('files', '/usr/aaron/bbb') sleep(0.5) phoenix.launch('files', '/usr/aaron/aaa')\n")
+    T.menu(e, "Shell")
+    e.run(0.5)
+    e.type("go.lua"); e.key("enter"); e.run(2)
+    p = e.find("aaa - Files")  # move the front window out of the way
+    e.queue("mouse_click", 1, p[0] + 4, p[1]); e.run(0.1)
+    for dx in range(5, 45, 5):
+        e.queue("mouse_drag", 1, p[0] + 4 + dx, p[1]); e.run(0.05)
+    e.queue("mouse_up", 1, p[0] + 44, p[1]); e.run(0.4)
+    f = e.find("moveme.txt")
+    e.queue("mouse_click", 1, f[0] + 2, f[1]); e.run(0.1)
+    for dx in range(2, 34, 4):
+        e.queue("mouse_drag", 1, f[0] + 2 - dx, f[1] + 3); e.run(0.05)
+    e.queue("mouse_up", 1, f[0] - 28, f[1] + 3); e.run(1)
+    check(os.path.exists(os.path.join(home, "bbb", "moveme.txt")) and not os.path.exists(os.path.join(home, "aaa", "moveme.txt")),
+          "dragging a file from one Files window to another moves it")
+    check("moved to bbb" in text(e), "and the other window says so")
+
+
 def main():
     root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101-"), "c")
     T.install(root)
@@ -138,6 +166,7 @@ def main():
     setup_big()
     monitors_and_events()
     floppy_install()
+    files_drag()
     print(f"all {T.passed} 1.0.1 checks passed")
 
 

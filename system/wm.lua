@@ -440,6 +440,18 @@ local function windowAt(x, y, mon)
     end
 end
 
+-- Something dragged out of one window and let go over another (files between two
+-- Files windows): the window under (x, y) of win's own area, and where in its area.
+function WM.dropTarget(win, x, y)
+    local cx, cy = content(win)
+    local ax, ay = cx + x - 1, cy + y - 1
+    local target = windowAt(ax, ay, win.mon)
+    if not target or target == win then return nil end
+    local tx, ty, tw, th = content(target)
+    if ax < tx or ay < ty or ax >= tx + tw or ay >= ty + th then return nil end
+    return target, ax - tx + 1, ay - ty + 1
+end
+
 -- What part of a window is at a screen position.
 local function part(win, x, y)
     local wx, wy, w, h = outer(win)

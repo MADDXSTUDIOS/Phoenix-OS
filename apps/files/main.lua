@@ -834,7 +834,44 @@ form.onEvent = function(ev, a, x, y)
         local target = dragging and dropTarget(x, y)
         local was, idx = dragging, press.idx
         press, dragging = nil, false
-        if target then drop(target, idx) elseif was then load() end
+        if target then drop(target, idx)
+        elseif was then
+            -- let go over another Files window: it gets the file
+            local e = entries[idx]
+            if e and e.name and not e.go and not e.header and phoenix.window.dropFiles({ pathOf(e) }, x, y) then
+                status.text = ""
+            else
+                load()
+            end
+        end
+        return
+    elseif ev == "phoenix_drop" then
+        -- files dragged here from another Files window: into the folder under the
+        -- pointer, or this one (to another drive: copied, like Windows)
+        local paths = textutils.unserialize(a or "") or {}
+        if binMode or pcMode() then status.text = "Drop it in a folder." return end
+        local target = "/" .. fs.combine(dir, "")
+        if x and y and x >= list.x and x < list.x + list.w and y >= list.y and y < list.y + list.h then
+            local e = entries[list.top + (y - list.y)]
+            if e and e.dir and e.name and not e.go then target = "/" .. fs.combine(dir, e.name) end
+        end
+        local done, last = 0, nil
+        for _, from in ipairs(paths) do
+            local to = fs.combine(target, fs.getName(from))
+            if "/" .. fs.combine(from, "") == "/" .. fs.combine(to, "") or (target .. "/"):sub(1, #from + 1) == from .. "/" then
+                last = "It's already there."
+            elseif fs.exists(to) then
+                last = fs.getName(from) .. " is already there."
+            else
+                local copy = fs.getDrive(from) ~= fs.getDrive(target)
+                if try(copy and fs.copy or fs.move, from, to) then
+                    done = done + 1
+                    last = fs.getName(from) .. (copy and " copied to " or " moved to ") .. fs.getName(target) .. "."
+                end
+            end
+        end
+        load()
+        if last then status.text = last end
         return
     end
     return onEvent(ev, a, x, y)

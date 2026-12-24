@@ -1756,6 +1756,20 @@ function K.makeApi(p)
             if p.win and type(title) == "string" then sys.wm.setTitle(p.win, title) end
         end,
         getTitle = function() return p.win and p.win.title end,
+        -- files dragged out of this window and let go at (x, y) of it: if that's over
+        -- another Files window of the same person, it gets them (a phoenix_drop event)
+        dropFiles = function(paths, x, y)
+            if not p.win or type(paths) ~= "table" or type(x) ~= "number" or type(y) ~= "number" then return false end
+            local target, tx, ty = sys.wm.dropTarget(p.win, x, y)
+            local q = target and target.proc
+            if not q or q.app ~= "files" or q.user ~= p.user or q.status ~= "alive" then return false end
+            local list = {}
+            for _, path in ipairs(paths) do if type(path) == "string" then list[#list + 1] = path end end
+            local data = textutils.serialize(list)
+            K.after(0, function() K.resume(q, "phoenix_drop", data, tx, ty) end)
+            sys.wm.focusWindow(target)
+            return true
+        end,
         setSize = function(w, h)
             if p.win and type(w) == "number" and type(h) == "number" then sys.wm.setSize(p.win, w, h) end
         end,
