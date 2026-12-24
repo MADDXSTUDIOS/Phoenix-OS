@@ -123,8 +123,36 @@ local function essential(p, path)
 end
 local function keepOut(path) return "/" .. combine(path, "") .. ": Phoenix OS needs this folder" end
 
+-- Accounts and settings (/etc) and installed apps (/opt): Phoenix's own apps change
+-- them all the time (Settings, the Store, Add Program, the Shell's install), but
+-- anything else an administrator runs has to ask first, like the start-up files.
+local function dataFolder(path)
+    if type(path) ~= "string" then return false end
+    local top = combine(path, ""):lower():match("^([^/]+)")
+    return top == "etc" or top == "opt"
+end
+
+-- Is process p one of Phoenix's own programs (and not a script run inside its Shell)?
+local function phoenixOwn(p)
+    if p.system then return true end
+    local function ours(path)
+        path = combine(tostring(path or ""), "")
+        return path:sub(1, 5) == "apps/" or path:sub(1, 7) == "system/"
+    end
+    if not ours(p.path) or appOf(p) then return false end
+    local prog = p.shellCtl and p.shellCtl.running and p.shellCtl.running()
+    if type(prog) == "string" and combine(prog, "") ~= combine(p.path or "", "") and not ours(prog) then return false end
+    return true
+end
+K.phoenixOwn = phoenixOwn
+
 -- May process p write to path? Asks the person when it has to.
 local function guardWrite(p, path)
+    if p and not p.system and not p.sysTrust and dataFolder(path) and not phoenixOwn(p) then
+        local d = p.sysDecision
+        if d and d.run == K.runId(p) then return d.ok end
+        return K.askSystemWrite(p, path)
+    end
     if not p or p.system or p.sysTrust or not protected(path) then return true end
     if core(path) and not K.coreOpen then return false end
     local d = p.sysDecision
@@ -2098,6 +2126,20 @@ function K.makeApi(p)
                 uptime = orig.os.clock(), free = orig.fs.getFreeSpace("/"), capacity = orig.fs.getCapacity("/"),
                 booted = K.booted, build = K.build(),
             }
+        end,
+        -- what's installed and where updates come from, for people who can't read
+        -- /system and /etc themselves (the Updates page for standard users and guests)
+        updateFiles = function()
+            return privileged(function()
+                local function read(path)
+                    local f = orig.fs.exists(path) and orig.fs.open(path, "r")
+                    if not f then return nil end
+                    local t = f.readAll()
+                    f.close()
+                    return t
+                end
+                return { manifest = read("/system/manifest.txt"), config = read("/etc/update.cfg") }
+            end)
         end,
         setLabel = function(label)
             if not isAdmin() then return false, "Administrator rights needed" end

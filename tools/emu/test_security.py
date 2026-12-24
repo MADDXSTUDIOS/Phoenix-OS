@@ -217,6 +217,24 @@ local w = fs.open("/usr/aaron/snoop.out", "w") w.write(table.concat(out, "\n")) 
     check(res.get("save_back") == "saved" and os.path.exists(os.path.join(home, ".appdata", "snoop", "save.txt")),
           "its own saves still work (kept in .appdata)")
     check(res.get("ui") == "true" and res.get("tmp") == "true", "require('ui') and /tmp still work")
+    # #14 the boot guard covers /etc and /opt too: other programs ask first
+    open(os.path.join(home, "etcw.lua"), "w").write(
+        "local ok, err = pcall(function() local f = fs.open('/etc/sneaky.cfg', 'w') if not f then error('blocked') end f.write('x') f.close() end)\n"
+        "print('ETC ' .. tostring(ok))\n"
+        "local ok2 = pcall(fs.delete, '/opt/other')\n"
+        "print('OPT ' .. tostring(ok2))\n")
+    menu(e4, "Shell")
+    e4.run(0.5)
+    e4.type("etcw.lua"); e4.key("enter"); e4.run(1)
+    check("change a system file" in text(e4) and "/etc/sneaky.cfg" in text(e4),
+          "#14 a script writing to /etc has to ask first")
+    p = e4.find("Block")
+    e4.click(p[0] + 2, p[1], settle=1)
+    check("ETC false" in text(e4) and not os.path.exists(os.path.join(root2, "etc", "sneaky.cfg")), "Block stops it")
+    check("OPT false" in text(e4) and os.path.isdir(os.path.join(root2, "opt", "other")),
+          "and once blocked, it can't delete an app in /opt either")
+    e4.type("install abc123 Guard Test"); e4.key("enter", settle=1)
+    check("change a system file" not in text(e4), "Phoenix's own install command doesn't ask")
     print(f"all {T.passed} security checks passed")
 
 

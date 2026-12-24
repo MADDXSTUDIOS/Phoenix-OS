@@ -46,6 +46,12 @@ end
 U.parse = parse
 
 local function readFile(path)
+    -- standard users and guests can't read these two: Phoenix hands them over
+    if (path == LOCAL or path == CONFIG) and phoenix and phoenix.system and phoenix.system.updateFiles
+        and not fs.exists(path) then
+        local ok, got = pcall(phoenix.system.updateFiles)
+        if ok and type(got) == "table" then return path == LOCAL and got.manifest or got.config end
+    end
     if not fs.exists(path) then return nil end
     local f = fs.open(path, "r")
     local data = f.readAll()

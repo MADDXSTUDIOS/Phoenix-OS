@@ -42,6 +42,11 @@ function builtins.help()
     print(" whatsnew        what changed in this version")
     if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
+    print("   (add --desktop to put it on the desktop)")
+    print(" settings [page]  open Settings, e.g. settings users")
+    print(" settings guest on|off, settings wallpaper [name]")
+    print(" settings label <name>  name this computer")
+    print(" users            list accounts; users add|remove|reset <name>")
     print(" uninstall <name>  remove a program")
     print(" tools           Shell tools from the Ember Store")
     print(" print <file>    print a text file")
@@ -135,7 +140,11 @@ function builtins.update(a, b)
 end
 
 function builtins.install(source, ...)
-    local name = table.concat({ ... }, " ")
+    local words, opts = {}, {}
+    for _, w in ipairs({ ... }) do
+        if w == "--desktop" then opts.desktop = true else words[#words + 1] = w end
+    end
+    local name = table.concat(words, " ")
     if not source or name == "" then
         print("Usage: install <pastebin code or link> <name>")
         print("e.g.   install n6T2tgzu My Program")
@@ -143,11 +152,12 @@ function builtins.install(source, ...)
     end
     local installer = require("installer")
     print("Downloading...")
-    local id, err, why = installer.install(source, name)
+    local id, err, why = installer.install(source, name, opts)
     if not id and why == "exists" then
         write(err .. ". Replace it? (y/n) ")
         if read():lower():sub(1, 1) ~= "y" then return end
-        id, err = installer.install(source, name, { replace = true })
+        opts.replace = true
+        id, err = installer.install(source, name, opts)
     end
     if id then
         term.setTextColor(colors.lime)
@@ -168,6 +178,96 @@ function builtins.uninstall(...)
 end
 
 function builtins.whatsnew() phoenix.launch("whatsnew") end
+
+-- settings: open Settings (at a page), or change a few things straight from here
+local function loginCfg()
+    local f = fs.open("/etc/login.cfg", "r")
+    local cfg = f and textutils.unserialize(f.readAll() or "") or {}
+    if f then f.close() end
+    return type(cfg) == "table" and cfg or {}
+end
+local function onOff(v) return v == "on" or v == "yes" or v == "true" or v == "1" end
+function builtins.settings(what, value, ...)
+    what = what and what:lower()
+    if not what then phoenix.launch("settings") return end
+    if what == "guest" then
+        if value ~= "on" and value ~= "off" then
+            print("Guest account: " .. (loginCfg().guest and "on" or "off"))
+            print("Usage: settings guest on|off")
+            return
+        end
+        if not needAdmin("turn the guest account " .. value) then return end
+        local cfg = loginCfg()
+        cfg.guest = onOff(value) or nil
+        local f = fs.open("/etc/login.cfg", "w")
+        if not f then printError("Couldn't save the sign-in settings") return end
+        f.write(textutils.serialize(cfg))
+        f.close()
+        term.setTextColor(colors.lime)
+        print("Guest account " .. (cfg.guest and "on" or "off") .. ".")
+        term.setTextColor(colors.white)
+    elseif what == "wallpaper" then
+        local walls = phoenix.wallpapers()
+        if not value then
+            local current = phoenix.settings.get("desktop.wallpaper", "logo")
+            for _, wp in ipairs(walls) do print((wp.id == current and " * " or "   ") .. wp.id .. string.rep(" ", 9 - #wp.id) .. wp.name) end
+            print("Usage: settings wallpaper <name>")
+            return
+        end
+        local want = table.concat({ value, ... }, " "):lower()
+        for _, wp in ipairs(walls) do
+            if wp.id:lower() == want or wp.name:lower() == want then
+                phoenix.settings.set("desktop.wallpaper", wp.id)
+                print("Wallpaper: " .. wp.name)
+                return
+            end
+        end
+        printError("No wallpaper called " .. want .. " (settings wallpaper lists them)")
+    elseif what == "label" then
+        local label = table.concat({ value, ... }, " ")
+        if label == "" then print("This computer: " .. (os.getComputerLabel() or "(no name)")) print("Usage: settings label <name>") return end
+        if not needAdmin("rename this computer") then return end
+        local ok, err = phoenix.system.setLabel(label)
+        if ok == false then printError(err or "Couldn't rename it") else print("This computer is now " .. label .. ".") end
+    else
+        local ok, err = phoenix.launch("settings", what)
+        if not ok then printError(err) end
+    end
+end
+
+-- users: the accounts on this computer
+function builtins.users(what, name)
+    what = what and what:lower()
+    if not what or what == "list" then
+        for _, u in ipairs(phoenix.users.list()) do print(" " .. u.name .. (u.admin and "  (administrator)" or "")) end
+        if not what then print("users add|remove|reset <name> to change them") end
+        return
+    end
+    if not name then printError("Usage: users " .. what .. " <name>") return end
+    if what == "add" then
+        if not needAdmin("add an account") then return end
+        write("Password for " .. name .. " (blank for none): ")
+        local pass = read("*") or ""
+        write("Make " .. name .. " an administrator? (y/n) ")
+        local makeAdmin = (read() or ""):lower():sub(1, 1) == "y"
+        local ok, err = phoenix.users.add(name, pass, makeAdmin)
+        if ok then print("Added " .. name .. ".") else printError(err) end
+    elseif what == "remove" then
+        if not needAdmin("remove an account") then return end
+        write("Remove " .. name .. "? Their files are kept. (y/n) ")
+        if (read() or ""):lower():sub(1, 1) ~= "y" then return end
+        local ok, err = phoenix.users.remove(name)
+        if ok then print("Removed " .. name .. ".") else printError(err) end
+    elseif what == "reset" then
+        if not needAdmin("reset a password") then return end
+        write("Temporary password for " .. name .. " (tell them it): ")
+        local temp = read("*") or ""
+        local ok, err = phoenix.users.resetPassword(name, temp)
+        if ok then print(name .. " must choose a new password when they next sign in.") else printError(err) end
+    else
+        printError("Usage: users list|add|remove|reset <name>")
+    end
+end
 
 -- seal [on|off]: the lock on Phoenix OS's own files. Deliberately not in 'help': it's
 -- explained, with the warnings, on the help pages on the website.

@@ -18,8 +18,10 @@ end
 local page = 1
 local startWith = ... -- "update": opened from the update notification; "about": the About page
 if startWith == "update" then page = pageOf("Updates") end
-if startWith == "about" then page = pageOf("About") end
-if startWith == "storage" then page = pageOf("Storage") end
+-- any page by name, e.g. "settings users" in the Shell
+if type(startWith) == "string" then
+    for i, n in ipairs(pages) do if n:lower() == startWith:lower() then page = i end end
+end
 local NAV = 13
 local rebuild
 

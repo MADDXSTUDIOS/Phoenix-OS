@@ -55,6 +55,11 @@ def main():
                 "  if a.id == 'phoenix-music' or a.id == 'snake' or a.id == 'tp' then print(a.id, I.installApp(a)) end\nend\n")
     e.type("inst.lua")
     e.key("enter")
+    e.run(3)
+    # a script (not the Store itself) installing into /opt has to ask first (#14)
+    allow = e.find("Allow")
+    if allow:
+        e.click(allow[0] + 2, allow[1], settle=0.5)
     e.run(8)
     print("\n".join(e.screen()[:8]))
 

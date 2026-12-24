@@ -57,7 +57,11 @@ def main():
     check(text(e).count("Phoenix OS needs this folder") >= 2 and text(e).count("needs this folder") >= 3, "rm and mv refuse /opt, /usr and /etc")
     check(all(os.path.isdir(os.path.join(root, d)) for d in ("opt", "usr", "etc")), "and they're all still there")
     os.makedirs(os.path.join(root, "opt", "junk"))
-    e.type("rm /opt/junk"); e.key("enter", settle=0.4)
+    e.type("rm /opt/junk"); e.key("enter", settle=0.8)
+    # a Shell tool changing /opt asks first (#14); allow it
+    allow = e.find("Allow")
+    check(allow is not None, "deleting inside /opt from the Shell asks first")
+    e.click(allow[0] + 2, allow[1], settle=0.6)
     check(not os.path.exists(os.path.join(root, "opt", "junk")), "what's inside them can still be deleted")
     shot(e, "92_essential_folders")
     print(f"all {T.passed} pack checks passed")
