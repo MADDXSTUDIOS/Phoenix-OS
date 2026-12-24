@@ -521,6 +521,18 @@ local function mouse(name, a, x, y)
         mouseTarget, deskMouse = nil, false
         return
     elseif name == "mouse_scroll" then
+        -- a long Start menu or flyout scrolls
+        local pop = WM.popup
+        if pop then
+            local fly = pop.flyout
+            if fly and fly.scroll and x >= fly.x and x < fly.x + fly.w and y >= fly.y and y < fly.y + fly.h then
+                fly.scroll(a)
+            elseif pop.scroll and x >= pop.x and x < pop.x + pop.w and y >= pop.y and y < pop.y + pop.h then
+                pop.scroll(a)
+            end
+            WM.dirty = true
+            return
+        end
         local win = not WM.popup and (y <= D or fullOn()) and windowAt(x, y)
         if win and part(win, x, y) == "content" then toProc(win, name, a, x, y) end
         return
@@ -730,7 +742,9 @@ function WM.input(name, a, b, c)
         -- Ctrl+T asks the program in front to stop; Phoenix itself never terminates.
         if WM.active then sys.kernel.resume(WM.active.proc, "terminate") end
     elseif WM.popup then
-        if name == "key" then WM.popup.key(a) end
+        if name == "key" then WM.popup.key(a)
+        elseif name == "char" and WM.popup.char then WM.popup.char(a)
+        elseif name == "paste" and WM.popup.char then WM.popup.char(a) end
     elseif WM.active then
         sys.kernel.resume(WM.active.proc, name, a, b, c)
     end

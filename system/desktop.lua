@@ -755,16 +755,20 @@ local function volumePanel(item, iconX)
     WM.dirty = true
 end
 
+-- Settings pages the Start menu's search can find (Security only shows for admins)
+local SETTINGS_PAGES = { "Personalise", "Users", "Updates", "Display", "Devices", "Storage", "Sharing", "Security", "About" }
+
 local function openMenu()
     local K = sys.kernel
     local H = sys.wm.desk() -- the menu sits on top of the taskbar
     local MENU_W = menuWidth()
     local FLY_W = big() and 20 or 16
     -- Apps with a group (e.g. "Utilities") go in a sub-menu that pops out to the side.
-    local items, groups = {}, {}
+    local all, groups, items = {}, {}, {}
     for _, app in ipairs(K.appOrder) do
         if not app.hidden then
             local entry = { text = app.name, id = app.id, action = function() K.launchApp(app.id) end }
+            all[#all + 1] = entry
             if type(app.group) == "string" then
                 local g = groups[app.group]
                 if not g then
@@ -790,10 +794,46 @@ local function openMenu()
     items[#items + 1] = { text = "Sign out", action = function() K.power("logoff") end }
     items[#items + 1] = { text = "Restart", action = function() K.power("reboot") end }
     items[#items + 1] = { text = "Shut down", action = function() K.power("shutdown") end }
-    local h = math.min(#items + 2, H) -- name bar, a blank line, then the items
+    local menuItems = items
+    -- Type to search: apps (in groups too) and Settings pages, best matches first
+    local query = ""
+    local function search(q)
+        q = q:lower()
+        local starts, has = {}, {}
+        local function consider(it)
+            local name = it.text:lower()
+            if name:sub(1, #q) == q then starts[#starts + 1] = it
+            elseif name:find(q, 1, true) then has[#has + 1] = it end
+        end
+        for _, it in ipairs(all) do consider(it) end
+        if K.apps.settings then
+            for _, page in ipairs(SETTINGS_PAGES) do
+                if page ~= "Security" or (K.session and K.session.admin) then
+                    local it = { text = "Settings: " .. page, action = function() K.launchApp("settings", { page:lower(), n = 1 }) end }
+                    local name = page:lower()
+                    if name:sub(1, #q) == q then starts[#starts + 1] = it
+                    elseif name:find(q, 1, true) or ("settings"):sub(1, #q) == q then has[#has + 1] = it end
+                end
+            end
+        end
+        for _, it in ipairs(has) do starts[#starts + 1] = it end
+        if #starts == 0 then starts[1] = { text = "No matches", dim = true } end
+        return starts
+    end
+
+    -- The menu is as tall as it needs, up to the whole screen above the taskbar; past
+    -- that, it scrolls (wheel or arrows), with \30 / \31 showing there's more.
+    local fullH = math.min(#menuItems + 2, H)
+    local h = fullH
     local menuY = H - h + 1
-    local sel = 0
+    local sel, top = 0, 0
     local menu
+    local function visible() return h - 2 end
+    local function keepInView()
+        if sel < 1 then return end
+        if sel <= top then top = sel - 1 end
+        if sel > top + visible() then top = sel - visible() end
+    end
 
     local function closeFlyout()
         menu.flyout = nil
@@ -802,12 +842,12 @@ local function openMenu()
 
     local function openFlyout(i)
         local g = items[i]
-        local fsel = 0
-        local fh = #g.items
+        local fsel, ftop = 0, 0
+        local fh = math.min(#g.items, H)
         local fw = FLY_W -- wide enough for the longest name in it
         for _, it in ipairs(g.items) do fw = math.max(fw, #it.text + 3) end
         local fly = { x = MENU_W + 1, w = fw, h = fh, group = i }
-        fly.y = math.min(menuY + i + 1, H - fh + 1) -- line up with the group's row, but stay above the taskbar
+        fly.y = math.max(1, math.min(menuY + (i - top) + 1, H - fh + 1)) -- line up with the group's row, but stay above the taskbar
         local function run(j)
             local it = g.items[j]
             if it then
@@ -818,18 +858,34 @@ local function openMenu()
                 end)
             end
         end
-        fly.row = function(j) return menuRow(g.items[j], fw, j == fsel) end
+        local function inView()
+            if fsel <= ftop then ftop = fsel - 1 end
+            if fsel > ftop + fh then ftop = fsel - fh end
+            ftop = math.max(0, math.min(ftop, #g.items - fh))
+        end
+        fly.row = function(j)
+            local idx = j + ftop
+            local text, fg, bg = menuRow(g.items[idx], fw, idx == fsel)
+            -- more above / below: a little arrow at the right of the end rows
+            if (j == 1 and ftop > 0) or (j == fh and ftop + fh < #g.items) then
+                text = text:sub(1, fw - 1) .. (j == 1 and "\30" or "\31")
+            end
+            return text, fg, bg
+        end
+        fly.scroll = function(dir)
+            ftop = math.max(0, math.min(ftop + dir, #g.items - fh))
+        end
         fly.click = function(button, x, y)
-            local it = g.items[y]
+            local it = g.items[y + ftop]
             if button == 2 and it and it.id then
                 appMenu(fly.x + x - 1, fly.y + y - 1, it.id)
                 return
             end
-            run(y)
+            run(y + ftop)
         end
         fly.key = function(k)
-            if k == keys.down then fsel = fsel % fh + 1
-            elseif k == keys.up then fsel = (fsel - 2) % fh + 1
+            if k == keys.down then fsel = fsel % #g.items + 1 inView()
+            elseif k == keys.up then fsel = (fsel - 2) % #g.items + 1 inView()
             elseif k == keys.enter or k == keys.right then run(fsel)
             elseif k == keys.left then closeFlyout()
             end
@@ -840,7 +896,7 @@ local function openMenu()
 
     local function choose(i)
         local it = items[i]
-        if not it then return end
+        if not it or it.dim then return end
         if it.group then
             sel = i
             if menu.flyout and menu.flyout.group == i then closeFlyout() else openFlyout(i) end
@@ -852,6 +908,23 @@ local function openMenu()
             end)
         end
     end
+
+    local function setQuery(q)
+        query = q
+        if menu.flyout then closeFlyout() end
+        if query == "" then
+            items = menuItems
+            sel = 0
+        else
+            items = search(query)
+            sel = 1
+        end
+        top = 0
+        -- the menu keeps its full height while searching, so it doesn't jump about
+        menu.h, menu.y = h, menuY
+        sys.wm.dirty = true
+    end
+
     menu = {
         start = true,
         x = 1, y = menuY, w = MENU_W, h = h, close = closeMenu,
@@ -862,25 +935,55 @@ local function openMenu()
                 name = name:sub(1, MENU_W)
                 return name .. (" "):rep(MENU_W - #name), ("0"):rep(MENU_W), hexOf(theme.select):rep(MENU_W)
             end
-            return menuRow(items[i - 2], MENU_W, i - 2 == sel)
+            if i == 2 then
+                -- the search box: just start typing
+                local bg, grey = hexOf(colors.lightGray), hexOf(colors.gray)
+                local shown = query == "" and " Type to search" or (" " .. query .. "_")
+                if #shown > MENU_W - 1 then shown = " " .. shown:sub(#shown - MENU_W + 3) end
+                shown = shown .. (" "):rep(MENU_W - #shown)
+                local fg = query == "" and grey or hexOf(colors.black)
+                return shown, fg:rep(MENU_W), bg:rep(MENU_W)
+            end
+            local idx = i - 2 + top
+            local it = items[idx]
+            local text, fg, bg = menuRow(it, MENU_W, idx == sel)
+            if it and it.dim then fg = hexOf(colors.gray):rep(MENU_W) end
+            if (i == 3 and top > 0) or (i == h and top + visible() < #items) then
+                text = text:sub(1, MENU_W - 1) .. (i == 3 and "\30" or "\31")
+            end
+            return text, fg, bg
+        end,
+        scroll = function(dir)
+            top = math.max(0, math.min(top + dir, #items - visible()))
+        end,
+        char = function(c)
+            if #query < 30 then setQuery(query .. c) end
         end,
         click = function(button, x, y)
-            local it = items[y - 2]
+            if y <= 2 then return end
+            local it = items[y - 2 + top]
             if button == 2 and it and it.id then
                 appMenu(x, menuY + y - 1, it.id)
                 return
             end
-            if menu.flyout and items[y - 2] ~= items[menu.flyout.group] then closeFlyout() end
-            choose(y - 2)
+            if menu.flyout and it ~= items[menu.flyout.group] then closeFlyout() end
+            choose(y - 2 + top)
         end,
         key = function(k)
             if menu.flyout then return menu.flyout.key(k) end
+            if k == keys.backspace then
+                if query ~= "" then setQuery(query:sub(1, -2)) end
+                return
+            end
             local step = (k == keys.down and 1) or (k == keys.up and -1) or 0
             if step ~= 0 then
+                local n = 0
                 repeat
                     sel = sel + step
                     if sel < 1 then sel = #items elseif sel > #items then sel = 1 end
-                until not items[sel].sep
+                    n = n + 1
+                until not items[sel].sep or n > #items
+                keepInView()
             elseif k == keys.enter or (k == keys.right and items[sel] and items[sel].group) then
                 choose(sel)
             end
