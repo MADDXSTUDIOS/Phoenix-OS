@@ -101,12 +101,43 @@ def monitors_and_events():
         check("Phoenix OS problem report" in body and "The event:" in body, "with the event and the computer's details")
 
 
+def floppy_install():
+    root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101d-"), "c")
+    T.install(root)
+    os.makedirs(os.path.join(root, "disk"), exist_ok=True)
+    e = Emu(T.LUA, root, drives=["left"])
+    e.boot()
+    e.run(3)
+    e.type("Aaron"); e.key("enter"); e.type("pw"); e.key("enter"); e.type("pw"); e.key("enter", settle=1.5)
+    e.set_disk("left", label="Games disk", mount="disk", settle=0.5)
+    ig = e.find("Ignore")
+    if ig:
+        e.click(ig[0] + 1, ig[1], settle=0.3)
+    home = os.path.join(root, "usr", "aaron")
+    open(os.path.join(home, "prog.lua"), "w").write("print('running from the floppy') os.pullEvent('key')\n")
+    T.menu(e, "Shell")
+    e.run(0.5)
+    e.type("install /usr/aaron/prog.lua Disky --floppy"); e.key("enter", settle=1)
+    check(os.path.isfile(os.path.join(root, "disk", "phoenix-apps", "disky", "main.lua")), "install --floppy puts the program on the floppy")
+    check(os.path.isfile(os.path.join(root, "opt", "disky", "app.cfg")) and not os.path.exists(os.path.join(root, "opt", "disky", "main.lua")),
+          "only its Start menu entry stays on the computer")
+    open(os.path.join(home, "go.lua"), "w").write("phoenix.launch('disky')\n")
+    e.type("go.lua"); e.key("enter", settle=1.5)
+    check("running from the floppy" in text(e), "it runs from the floppy")
+    e.key("space", settle=0.4)
+    e.key("space", settle=0.4)
+    e.set_disk("left", settle=0.5)
+    e.type("go.lua"); e.key("enter", settle=1.5)
+    check("drive to open it" in text(e) and "Games" in text(e), "with the floppy out, Phoenix says to put it in")
+
+
 def main():
     root = os.path.join(tempfile.mkdtemp(prefix="phoenix-101-"), "c")
     T.install(root)
     start_menu(root)
     setup_big()
     monitors_and_events()
+    floppy_install()
     print(f"all {T.passed} 1.0.1 checks passed")
 
 

@@ -101,12 +101,25 @@ local function install(app)
         end
         form:draw()
     end
-    busy = true
     local updating = installed[app.id] ~= nil
+    -- where it goes: this computer or a floppy disk, and the desktop or not.
+    -- An update goes wherever it already is.
+    local opts = {}
+    if updating then
+        local onDisk, why = installer.floppyOf(app.id)
+        if onDisk == nil then status = why .. " to update " .. app.name .. "." return end
+        opts.floppy = onDisk or nil
+    elseif app.kind ~= "tool" then
+        local choice = installer.ask(t, app.name, { desktop = true })
+        form:draw()
+        if not choice then status = app.name .. " wasn't installed." return end
+        opts = choice
+    end
+    busy = true
     local id, err = installer.installApp(app, function(done, total, file)
         status = (updating and "Updating" or "Installing") .. " " .. app.name .. "... " .. done .. " of " .. total
         form:draw()
-    end)
+    end, opts)
     busy = false
     if id then
         status = app.name .. (updating and " updated to " or " installed, version ") .. tostring(err)

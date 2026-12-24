@@ -61,7 +61,82 @@ function I.fetch(source)
     return code, url
 end
 
--- Install it. opts: { desktop = true, group = "Programs", replace = true }
+------------------------------------------------------------------ floppy disks
+local function goodIdOk(id) return type(id) == "string" and id ~= "" and id:match("^[%w_%-]+$") ~= nil end
+-- Floppy disks in drives that a program can go on: { side, path, id, label, free }.
+function I.floppies()
+    local out = {}
+    for _, side in ipairs(peripheral.getNames()) do
+        if peripheral.getType(side) == "drive" and disk.hasData(side) then
+            local path = disk.getMountPath(side)
+            if path and not fs.isReadOnly(path) then
+                out[#out + 1] = { side = side, path = "/" .. path, id = disk.getID(side), label = disk.getLabel(side),
+                    free = fs.getFreeSpace(path) }
+            end
+        end
+    end
+    return out
+end
+
+-- The floppy (from I.floppies()) an installed app lives on, if it's in a drive:
+-- returns floppy, or nil + why. Apps on this computer return false.
+function I.floppyOf(id)
+    local f = goodIdOk(id) and fs.open("/opt/" .. id .. "/app.cfg", "r")
+    if not f then return false end
+    local cfg = textutils.unserialize(f.readAll() or "") or {}
+    f.close()
+    if type(cfg.floppy) ~= "table" then return false end
+    for _, d in ipairs(I.floppies()) do
+        if d.id == cfg.floppy.id then return d end
+    end
+    return nil, "Put the floppy disk " .. (cfg.floppy.label and ('"' .. cfg.floppy.label .. '" ') or "") .. "in a disk drive first"
+end
+
+-- Where an app's files go: /opt/<id>, or its folder on a floppy disk.
+local function homeFor(id, floppy)
+    if floppy then return floppy.path .. "/phoenix-apps/" .. id end
+    return "/opt/" .. id
+end
+I.homeFor = homeFor
+
+-- The install box: this computer or a floppy disk, and whether it goes on the
+-- desktop. Returns { floppy = <one of I.floppies()> or nil, desktop = bool }, or nil
+-- for Cancel. opts.desktop: what the tick starts as.
+function I.ask(t, name, opts)
+    opts = opts or {}
+    local ui = require("ui")
+    local disks = I.floppies()
+    local lines = { "Put it on:", "", "", "", "" }
+    local form, x, y, w, h = ui.box(t, "Install " .. name, lines, 1, 36)
+    local onFloppy = false
+    local choice = { desktop = opts.desktop == true }
+    local here, there, note
+    local function mark()
+        here.bg, here.fg = onFloppy and colors.lightGray or colors.blue, onFloppy and colors.black or colors.white
+        if there then there.bg, there.fg = onFloppy and colors.blue or colors.lightGray, onFloppy and colors.white or colors.black end
+    end
+    here = form:add(ui.button({ x = x + 2, y = y + 3, text = "This computer", onClick = function() onFloppy = false mark() end }))
+    if #disks > 0 then
+        local d = disks[1]
+        local label = "Floppy: " .. (d.label or ("disk " .. tostring(d.id)))
+        there = form:add(ui.button({ x = x + 18, y = y + 3, text = ui.fit(label, w - 21), onClick = function() onFloppy = true mark() end }))
+        note = form:add(ui.label({ x = x + 2, y = y + 4, w = w - 4, text = math.floor(d.free / 1024) .. " KB free on the floppy",
+            fg = colors.gray, bg = colors.white }))
+    else
+        note = form:add(ui.label({ x = x + 2, y = y + 4, w = w - 4, text = "(No floppy disk in a drive)", fg = colors.gray, bg = colors.white }))
+    end
+    form:add(ui.checkbox({ x = x + 2, y = y + 5, text = "Add to desktop", value = choice.desktop, bg = colors.white,
+        onChange = function(_, v) choice.desktop = v end }))
+    form:add(ui.button({ x = x + w - 21, y = y + h - 2, w = 11, text = "Install", bg = colors.blue, fg = colors.white,
+        onClick = function() form.result = true form.done = true end }))
+    form:add(ui.button({ x = x + w - 9, y = y + h - 2, w = 8, text = "Cancel", onClick = function() form.result = false form.done = true end }))
+    mark()
+    if not ui.run(form) then return nil end
+    choice.floppy = onFloppy and disks[1] or nil
+    return choice
+end
+
+-- Install it. opts: { desktop = true, group = "Programs", replace = true, floppy = <from I.floppies()> }
 function I.install(source, name, opts)
     opts = opts or {}
     if not needAdmin("add " .. tostring(name)) then return nil, "Only administrators can add programs" end
@@ -72,9 +147,15 @@ function I.install(source, name, opts)
     if fs.exists(dir) and not opts.replace then return nil, "A program called " .. id .. " is already installed", "exists" end
     local code, url = I.fetch(source)
     if not code then return nil, url end
+    local home = homeFor(id, opts.floppy)
+    if opts.floppy and #code > (fs.getFreeSpace(opts.floppy.path) - 1024) then return nil, "Not enough space on the floppy disk" end
     if fs.exists(dir) then fs.delete(dir) end
     fs.makeDir(dir)
-    local f = fs.open(dir .. "/main.lua", "w")
+    if home ~= dir then
+        if fs.exists(home) then fs.delete(home) end
+        fs.makeDir(home)
+    end
+    local f = fs.open(home .. "/main.lua", "w")
     f.write(code)
     f.close()
     local cfg = { name = name, source = url, installed = os.epoch("utc"), w = 53, h = 21 }
@@ -86,6 +167,7 @@ function I.install(source, name, opts)
     cfg.icon, cfg.iconBig = small, big
     cfg.desktop = opts.desktop == true
     if type(opts.args) == "string" and opts.args:match("%S") then cfg.args = opts.args:gsub("^%s+", ""):gsub("%s+$", "") end
+    if opts.floppy then cfg.floppy = { id = opts.floppy.id, label = opts.floppy.label } end
     f = fs.open(dir .. "/app.cfg", "w")
     f.write(textutils.serialize(cfg))
     f.close()
@@ -103,6 +185,11 @@ function I.uninstall(id)
     if not goodId(id) or not fs.isDir("/opt/" .. id) then return nil, "No program called " .. tostring(id) end
     if not needAdmin("remove " .. tostring(id)) then return nil, "Only administrators can remove programs" end
     local dir = "/opt/" .. id
+    local onDisk = I.floppyOf(id)
+    if onDisk then
+        local there = homeFor(id, onDisk)
+        if fs.exists(there) then fs.delete(there) end
+    end
     fs.delete(dir)
     phoenix.rescanApps()
     return true
@@ -297,7 +384,8 @@ end
 -- Install (or update) a store app. Everything is downloaded and checked before
 -- anything is written, so a failed download leaves the old version working.
 -- progress(done, total, file) is called as files arrive.
-function I.installApp(app, progress)
+function I.installApp(app, progress, opts)
+    opts = opts or {}
     if type(app) ~= "table" or not goodId(app.id) then return nil, "That isn't a program in the Ember Store" end
     for name in pairs(type(app.files) == "table" and app.files or {}) do
         -- each file lands in the app's own folder: plain names (or sub/folders), nothing climbing out
@@ -332,16 +420,17 @@ function I.installApp(app, progress)
         need = app.installed
     end
     for _, name in ipairs(names) do
-        local old = "/opt/" .. app.id .. "/" .. name
+        local old = homeFor(app.id, opts.floppy) .. "/" .. name
         if fs.exists(old) then freed = freed + fs.getSize(old) end
     end
-    local free = fs.getFreeSpace("/") + freed
+    local free = fs.getFreeSpace(opts.floppy and opts.floppy.path or "/") + freed
     if need > free - 2048 then
         return nil, ("Not enough space: %s needs %d KB, and there's only %d KB free. Settings > Storage shows what's using it.")
             :format(app.name, math.ceil(need / 1024), math.floor(free / 1024))
     end
     local version = I.latest(app) or "?"
-    local dir = "/opt/" .. app.id
+    local dir = homeFor(app.id, opts.floppy)
+    if opts.floppy and not fs.exists("/opt/" .. app.id) then fs.makeDir("/opt/" .. app.id) end
     -- keep the user's own files in the app's folder (anything the store didn't put there)
     if fs.exists(dir) then
         for _, name in ipairs(names) do
@@ -354,7 +443,8 @@ function I.installApp(app, progress)
     -- of the size). Each packed file is read back first: if this Phoenix can't unpack
     -- it (an older one), the normal file is written instead.
     local packer
-    if app.badge == "official" then
+    -- (not on a floppy: Phoenix only unpacks files on its own disk)
+    if app.badge == "official" and not opts.floppy then
         local okP, P = pcall(dofile, "/lib/pack.lua")
         local okU, U = pcall(require, "update")
         if okP and type(P) == "table" and P.readable and okU and type(U) == "table" and U.slim then packer = { P = P, slim = U.slim } end
@@ -402,10 +492,25 @@ function I.installApp(app, progress)
         command = app.kind == "tool" and type(app.command) == "string" and app.command:match("^[%w_%-]+$") and app.command or nil,
         usage = app.kind == "tool" and type(app.usage) == "table" and app.usage or nil,
         summary = app.kind == "tool" and app.summary or nil,
+        desktop = opts.desktop == false and false or nil,
+        floppy = opts.floppy and { id = opts.floppy.id, label = opts.floppy.label } or nil,
     }
-    local f = fs.open(dir .. "/app.cfg", "w")
+    -- an update keeps the desktop choice made when it was installed
+    if opts.desktop == nil then
+        local of = fs.open("/opt/" .. app.id .. "/app.cfg", "r")
+        local old = of and textutils.unserialize(of.readAll() or "")
+        if of then of.close() end
+        if type(old) == "table" and old.desktop == false then cfg.desktop = false end
+    end
+    -- the app's entry always lives on this computer (so it's in the Start menu even
+    -- with the floppy out); a floppy keeps a copy too
+    local f = fs.open("/opt/" .. app.id .. "/app.cfg", "w")
     f.write(textutils.serialize(cfg))
     f.close()
+    if opts.floppy then
+        f = fs.open(dir .. "/app.cfg", "w")
+        if f then f.write(textutils.serialize(cfg)) f.close() end
+    end
     if progress then progress(#names, #names) end
     phoenix.rescanApps()
     return app.id, version

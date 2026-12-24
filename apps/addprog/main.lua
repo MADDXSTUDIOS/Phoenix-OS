@@ -24,17 +24,27 @@ local function say(text, colour)
 end
 
 local function add()
+    -- a floppy disk in a drive: this computer or the floppy?
+    local floppy
+    local disks = installer.floppies()
+    if #disks > 0 then
+        local d = disks[1]
+        local pick = ui.message(t, "Add Program", "Put " .. (name.value ~= "" and name.value or "it") .. " on this computer, or on the floppy disk"
+            .. (d.label and (' "' .. d.label .. '"') or "") .. "?", { "This computer", "Floppy disk", "Cancel" })
+        if pick == 3 or not pick then say("Nothing changed.") return end
+        if pick == 2 then floppy = d end
+    end
     say("Downloading...", colors.gray)
     form:draw()
     local iconId = iconChoice > 1 and icons.set[iconChoice - 1].id or nil
     local group = isGame and "Games" or nil
-    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value })
+    local id, err, why = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value, floppy = floppy })
     if not id and why == "exists" then
         if ui.message(t, "Add Program", err .. ". Replace it?", { "Replace", "Cancel" }) ~= 1 then
             say("Nothing changed.")
             return
         end
-        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value, replace = true })
+        id, err = installer.install(source.value, name.value, { desktop = desktop.value, icon = iconId, group = group, args = argsBox.value, floppy = floppy, replace = true })
     end
     if id then
         say("Installed. It's in Start > " .. (isGame and "Games" or "Programs") .. ".", colors.green)

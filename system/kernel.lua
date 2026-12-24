@@ -955,7 +955,7 @@ function K.spawn(o)
     -- an Ember Store app's own folder, for files it reads by a relative name (patchFs)
     if parent and parent.appHome then p.appHome = parent.appHome end
     local app = type(o.app) == "string" and K.apps and K.apps[o.app]
-    if app and app.dir:sub(1, 5) == "/opt/" then p.appHome = app.dir end
+    if app and app.dir:sub(1, 5) == "/opt/" then p.appHome = app.runDir or app.dir end
     if trusted and type(o.appHome) == "string" then p.appHome = o.appHome end
     -- a program in an app's folder started some other way (opened from Files, say)
     -- belongs to that app too, so whatever it downloads stays with the app
@@ -1276,10 +1276,14 @@ function K.scanApps()
             for _, id in ipairs(orig.fs.list(root)) do
                 local dir = root .. "/" .. id
                 local cfg = dir .. "/app.cfg"
-                if not K.apps[id] and orig.fs.exists(cfg) and orig.fs.exists(dir .. "/main.lua") then
+                if not K.apps[id] and orig.fs.exists(cfg) then
                     local f = orig.fs.open(cfg, "r")
                     local app = textutils.unserialize(f.readAll() or "")
                     f.close()
+                    -- no main.lua: only an app kept on a floppy disk is still an app
+                    if not orig.fs.exists(dir .. "/main.lua") and not (root == "/opt" and type(app) == "table" and type(app.floppy) == "table") then
+                        app = nil
+                    end
                     -- Shell tools (from the Ember Store) are commands, not apps
                     if type(app) == "table" and type(app.name) == "string" and not app.tool then
                         app.id, app.dir = id, dir
@@ -1311,8 +1315,23 @@ function K.launchApp(id, args)
             end
         end
     end
+    -- an app kept on a floppy disk: runs from the floppy, if it's in a drive
+    app.runDir = nil
+    if type(app.floppy) == "table" then
+        for _, side in ipairs(peripheral.getNames()) do
+            if peripheral.getType(side) == "drive" and realG.disk and realG.disk.hasData(side) and realG.disk.getID(side) == app.floppy.id then
+                local there = "/" .. realG.disk.getMountPath(side) .. "/phoenix-apps/" .. id
+                if orig.fs.exists(there .. "/main.lua") then app.runDir = there end
+            end
+        end
+        if not app.runDir then
+            local label = type(app.floppy.label) == "string" and ('"' .. app.floppy.label .. '" ') or ""
+            sys.wm.alert(app.name, app.name .. " is on a floppy disk. Put the floppy " .. label .. "in a disk drive to open it.")
+            return nil, "The floppy disk isn't in a drive"
+        end
+    end
     -- an Ember Store app starts in its own folder, as it would on a plain computer
-    local dir = app.dir:sub(1, 5) == "/opt/" and combine(app.dir, "") or nil
+    local dir = app.runDir or (app.dir:sub(1, 5) == "/opt/" and combine(app.dir, "") or nil)
     -- Programs added from Pastebin or a link were written for a plain 51x19 computer
     -- and often draw on every row of it, so they get exactly that much room (or as
     -- much of the screen as there is, on a standard computer).
@@ -1322,7 +1341,7 @@ function K.launchApp(id, args)
         -- an old program: compares keys with old key numbers and never uses keys.*
         -- (app.cfg can say oldKeys = true or false to overrule the guess)
         if app.oldKeys == nil then
-            local f = orig.fs.open(app.dir .. "/main.lua", "r")
+            local f = orig.fs.open((app.runDir or app.dir) .. "/main.lua", "r")
             local code = f and f.readAll() or ""
             if f then f.close() end
             local old = false
@@ -1343,7 +1362,7 @@ function K.launchApp(id, args)
         args = list
     end
     return K.spawn({
-        path = app.dir .. "/main.lua", name = app.name, app = id, args = args, dir = dir, hold = hold, oldKeys = oldKeys,
+        path = (app.runDir or app.dir) .. "/main.lua", name = app.name, app = id, args = args, dir = dir, hold = hold, oldKeys = oldKeys,
         window = { title = app.name, w = w, h = h, minW = app.minW, minH = app.minH, maximised = app.maximised,
             resizable = app.resizable, style = app.style, game = app.group == "Games", exact = exact },
     })

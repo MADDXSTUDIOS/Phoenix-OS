@@ -811,6 +811,8 @@ local function box(t, title, bodyLines, footerH, minW)
     return form, x, y, w, h
 end
 
+ui.box = box
+
 -- ui.message(target, title, text, { "OK", "Cancel" }) -> index of the button pressed
 function ui.message(t, title, text, buttons)
     buttons = buttons or { "OK" }

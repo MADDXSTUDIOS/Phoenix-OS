@@ -42,7 +42,7 @@ function builtins.help()
     print(" whatsnew        what changed in this version")
     if phoenix.dev then print(" update branch <name>  update from another branch") end
     print(" install <code|link> <name>  add a program")
-    print("   (add --desktop to put it on the desktop)")
+    print("   (--desktop: on the desktop, --floppy: on a floppy)")
     print(" settings [page]  open Settings, e.g. settings users")
     print(" settings guest on|off, settings wallpaper [name]")
     print(" settings label <name>  name this computer")
@@ -142,7 +142,9 @@ end
 function builtins.install(source, ...)
     local words, opts = {}, {}
     for _, w in ipairs({ ... }) do
-        if w == "--desktop" then opts.desktop = true else words[#words + 1] = w end
+        if w == "--desktop" then opts.desktop = true
+        elseif w == "--floppy" then opts.toFloppy = true
+        else words[#words + 1] = w end
     end
     local name = table.concat(words, " ")
     if not source or name == "" then
@@ -151,6 +153,11 @@ function builtins.install(source, ...)
         return
     end
     local installer = require("installer")
+    if opts.toFloppy then
+        opts.toFloppy = nil
+        opts.floppy = installer.floppies()[1]
+        if not opts.floppy then printError("Put a floppy disk in a disk drive first") return end
+    end
     print("Downloading...")
     local id, err, why = installer.install(source, name, opts)
     if not id and why == "exists" then
