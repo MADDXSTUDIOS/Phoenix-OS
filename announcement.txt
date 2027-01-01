@@ -1,8 +1,8 @@
-# id = release-1.0.0
-# title = Welcome to Phoenix OS 1.0.0!
-# until = 2027-01-01
-Welcome to Phoenix OS 1.0.0, our first full release!
+# id = new-year-2027
+# title = Happy New Year!
+# until = 2027-01-15
+Happy New Year from everyone at Phoenix Software!
 
-Thanks for installing it. Have a look round, try the Ember Store for apps and games, and if anything doesn't work properly, let us know with Settings > About > Report a problem.
+Thanks for using Phoenix OS. 1.0.1 is on the way with fixes and improvements — keep an eye out.
 
-Happy holidays and a happy New Year, from everyone at Phoenix Software.
+Have a good one.
